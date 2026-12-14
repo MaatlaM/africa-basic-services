@@ -13,6 +13,7 @@ def _():
     import altair as alt
     import duckdb
     import marimo as mo
+    from ai_step import ask_for_values, check_values, make_instructions
 
     root = Path(__file__).resolve().parent
     database_path = root / "db" / "database.duckdb"
@@ -22,22 +23,89 @@ def _():
 
     connection = duckdb.connect(str(database_path), read_only=True)
 
-    subregions = [
-        "Eastern Africa",
-        "Middle Africa",
-        "Northern Africa",
-        "Southern Africa",
-        "Western Africa",
-    ]
-    indicators = [
-        ("Electricity", "EG.ELC.ACCS.ZS"),
-        ("Basic drinking water", "SH.H2O.BASW.ZS"),
-        ("Basic sanitation", "SH.STA.BASS.ZS"),
-        ("Internet use", "IT.NET.USER.ZS"),
-        ("Clean cooking fuels", "EG.CFT.ACCS.ZS"),
-    ]
+    subregion_rows = connection.execute(
+        "SELECT DISTINCT subregion FROM countries ORDER BY subregion"
+    ).fetchall()
+    subregions = []
+    for row in subregion_rows:
+        subregions.append(row[0])
 
-    return mo, alt, connection, subregions, indicators
+    access_indicator_codes = [
+        "EG.ELC.ACCS.ZS",
+        "SH.H2O.BASW.ZS",
+        "SH.STA.BASS.ZS",
+        "IT.NET.USER.ZS",
+        "EG.CFT.ACCS.ZS",
+    ]
+    indicator_rows = connection.execute(
+        """
+        SELECT short_name, indicator_code
+        FROM indicators
+        WHERE indicator_code IN (?, ?, ?, ?, ?)
+        ORDER BY CASE indicator_code
+            WHEN 'EG.ELC.ACCS.ZS' THEN 1
+            WHEN 'SH.H2O.BASW.ZS' THEN 2
+            WHEN 'SH.STA.BASS.ZS' THEN 3
+            WHEN 'IT.NET.USER.ZS' THEN 4
+            WHEN 'EG.CFT.ACCS.ZS' THEN 5
+        END
+        """,
+        access_indicator_codes,
+    ).fetchall()
+
+    label_by_short_name = {
+        "Electricity access": "Electricity",
+        "Basic drinking water": "Basic drinking water",
+        "Basic sanitation": "Basic sanitation",
+        "Internet use": "Internet use",
+        "Clean cooking access": "Clean cooking fuels",
+    }
+    indicators = []
+    indicator_labels = []
+    for row in indicator_rows:
+        _label = label_by_short_name[row[0]]
+        indicators.append((_label, row[1]))
+        indicator_labels.append(_label)
+
+    country_rows = connection.execute(
+        "SELECT name FROM countries ORDER BY name"
+    ).fetchall()
+    country_names = []
+    for row in country_rows:
+        country_names.append(row[0])
+
+    instructions = make_instructions(subregions, indicator_labels, country_names)
+
+    return (
+        mo,
+        alt,
+        connection,
+        subregions,
+        indicators,
+        indicator_labels,
+        country_names,
+        ask_for_values,
+        check_values,
+        instructions,
+    )
+
+
+@app.cell
+def _(mo):
+    question = mo.ui.text_area(
+        placeholder="How does Botswana compare with its neighbours on electricity since 2015?",
+        label="Your question",
+    )
+    ask_button = mo.ui.run_button(label="Ask")
+
+    mo.vstack(
+        [
+            mo.md("## Ask in your own words"),
+            question,
+            ask_button,
+        ]
+    )
+    return ask_button, question
 
 
 @app.cell
@@ -130,6 +198,214 @@ def _():
 
 
 @app.cell
+def _(alt, latest_by_country, mo):
+    def render_access_results(
+        rows,
+        indicator_short_name,
+        controls=None,
+        country_name=None,
+        country_subregion=None,
+    ):
+        latest_rows = latest_by_country(rows)
+
+        table_rows = []
+        for row in latest_rows:
+            table_rows.append(
+                {
+                    "Country": row["country_name"],
+                    "Year": str(int(row["year"])),
+                    "Access rate (%)": round(row["access_rate"], 1),
+                    "Population": f'{round(row["population"]):,}',
+                    "People without access (estimate)": (
+                        f'{round(row["people_without_access"]):,}'
+                    ),
+                }
+            )
+
+        country_summary = None
+        if country_name is not None:
+            country_result = None
+            for row in latest_rows:
+                if row["country_name"] == country_name:
+                    country_result = row
+                    break
+
+            if country_result is not None:
+                country_rank = 1
+                for row in latest_rows:
+                    if row["access_rate"] > country_result["access_rate"]:
+                        country_rank += 1
+
+                country_summary = (
+                    f"{country_name}, {int(country_result['year'])}: "
+                    f"{round(country_result['access_rate'], 1)}% have "
+                    f"{indicator_short_name.lower()}; about "
+                    f"{round(country_result['people_without_access']):,} "
+                    f"people without it. Rank {country_rank} of "
+                    f"{len(latest_rows)} in {country_subregion} "
+                    "(1 = highest access)."
+                )
+
+        chart_titles = {
+            "Electricity": "Access to electricity",
+            "Basic drinking water": "Access to basic drinking water",
+            "Basic sanitation": "Access to basic sanitation",
+            "Internet use": "Internet use",
+            "Clean cooking fuels": "Access to clean cooking fuels",
+        }
+        chart_title = (
+            chart_titles[indicator_short_name]
+            + " over time (% of population)"
+        )
+
+        chart = (
+            alt.Chart(alt.Data(values=rows))
+            .mark_line(point=True)
+            .encode(
+                x=alt.X(
+                    "year:Q",
+                    title="Year",
+                    axis=alt.Axis(format="d", tickMinStep=1),
+                ),
+                y=alt.Y("access_rate:Q", title="Access rate (%)"),
+                color=alt.Color("country_name:N", title="Country"),
+                tooltip=[
+                    alt.Tooltip("country_name:N", title="Country"),
+                    alt.Tooltip("year:Q", title="Year", format="d"),
+                    alt.Tooltip(
+                        "access_rate:Q",
+                        title="Access rate (%)",
+                        format=".1f",
+                    ),
+                ],
+            )
+            .properties(
+                title=chart_title,
+                width="container",
+                height=400,
+            )
+        )
+
+        source_line = mo.md(
+            "Source: World Bank World Development Indicators; subregions follow the "
+            "UN M49 standard. Countries with no value for a year are left out of "
+            "that year."
+        )
+
+        contents = []
+        if controls is not None:
+            contents.append(controls)
+        contents.extend(
+            [
+                mo.md("### Latest year"),
+            ]
+        )
+        if country_summary is not None:
+            contents.append(mo.md(country_summary))
+        contents.extend(
+            [
+                mo.ui.table(table_rows, selection=None),
+                mo.md("### Access over time"),
+                chart,
+                source_line,
+            ]
+        )
+        return mo.vstack(contents)
+
+    return (render_access_results,)
+
+
+@app.cell
+def _(
+    access_by_country,
+    ask_button,
+    connection,
+    indicator_labels,
+    indicators,
+    country_names,
+    question,
+    render_access_results,
+    subregions,
+    check_values,
+    ask_for_values,
+    instructions,
+    mo,
+):
+    mo.stop(not ask_button.value)
+
+    values, model_reply = ask_for_values(question.value, instructions)
+    problems = check_values(values, subregions, indicator_labels, country_names)
+
+    if problems:
+        ai_view = mo.md(
+            "I could not match that to an African country or subregion and one "
+            "of these services: electricity, basic drinking water, basic "
+            "sanitation, internet, clean cooking fuels. Try, for example: "
+            "'How is Kenya doing on electricity since 2015?'"
+        )
+    else:
+        country = values["country"]
+        selected_subregion = values["subregion"]
+        if country is not None:
+            country_row = connection.execute(
+                "SELECT subregion FROM countries WHERE name = ?",
+                [country],
+            ).fetchone()
+            if country_row is None or country_row[0] is None:
+                raise ValueError(
+                    f"No subregion found for country {country!r}."
+                )
+            selected_subregion = country_row[0]
+
+        _ai_indicator_code = None
+        for _ai_label, _ai_code in indicators:
+            if _ai_label == values["indicator"]:
+                _ai_indicator_code = _ai_code
+                break
+
+        if _ai_indicator_code is None:
+            raise ValueError(
+                f"No database code found for indicator {values['indicator']!r}."
+            )
+
+        _ai_rows = access_by_country(
+            selected_subregion,
+            _ai_indicator_code,
+            values["start_year"],
+        )
+        read_as = (
+            f"Read as: {selected_subregion}; {values['indicator']}; "
+            f"from {values['start_year']}"
+        )
+        if country is not None:
+            read_as += f"; country {country}"
+
+        ai_contents = [mo.md(read_as)]
+        question_lower = question.value.lower()
+        if "neighbour" in question_lower or "neighbor" in question_lower:
+            ai_contents.append(
+                mo.md(
+                    "Neighbours are shown by UN M49 subregion, so bordering "
+                    "countries in other subregions are not included."
+                )
+            )
+        ai_contents.append(
+            render_access_results(
+                _ai_rows,
+                values["indicator"],
+                country_name=country,
+                country_subregion=selected_subregion,
+            )
+        )
+        ai_view = mo.vstack(
+            ai_contents
+        )
+
+    ai_view
+    return (ai_view,)
+
+
+@app.cell
 def _(mo, subregions, indicators):
     subregion_dropdown = mo.ui.dropdown(
         options=subregions,
@@ -158,6 +434,12 @@ def _(mo, subregions, indicators):
         justify="start",
         gap=1,
     )
+    controls = mo.vstack(
+        [
+            mo.md("## Or choose from the lists"),
+            controls,
+        ]
+    )
 
     return (
         subregion_dropdown,
@@ -169,15 +451,13 @@ def _(mo, subregions, indicators):
 
 @app.cell
 def _(
-    mo,
-    alt,
     controls,
     subregion_dropdown,
     indicator_dropdown,
     start_year_dropdown,
     indicators,
     access_by_country,
-    latest_by_country,
+    render_access_results,
 ):
     indicator_code = indicator_dropdown.value
     rows = access_by_country(
@@ -185,76 +465,16 @@ def _(
         indicator_code,
         start_year_dropdown.value,
     )
-    latest_rows = latest_by_country(rows)
-
-    table_rows = []
-    for row in latest_rows:
-        table_rows.append(
-            {
-                "Country": row["country_name"],
-                "Year": str(int(row["year"])),
-                "Access rate (%)": round(row["access_rate"], 1),
-                "Population": f'{round(row["population"]):,}',
-                "People without access (estimate)": f'{round(row["people_without_access"]):,}',
-            }
-        )
 
     selected_short_name = ""
-    for _short_name, code in indicators:
-        if code == indicator_code:
+    for _short_name, _indicator_code in indicators:
+        if _indicator_code == indicator_code:
             selected_short_name = _short_name
 
-    chart_titles = {
-        "Electricity": "Access to electricity",
-        "Basic drinking water": "Access to basic drinking water",
-        "Basic sanitation": "Access to basic sanitation",
-        "Internet use": "Internet use",
-        "Clean cooking fuels": "Access to clean cooking fuels",
-    }
-    chart_title = (
-        chart_titles[selected_short_name]
-        + " over time (% of population)"
-    )
-
-    chart = (
-        alt.Chart(alt.Data(values=rows))
-        .mark_line(point=True)
-        .encode(
-            x=alt.X(
-                "year:Q",
-                title="Year",
-                axis=alt.Axis(format="d", tickMinStep=1),
-            ),
-            y=alt.Y("access_rate:Q", title="Access rate (%)"),
-            color=alt.Color("country_name:N", title="Country"),
-            tooltip=[
-                alt.Tooltip("country_name:N", title="Country"),
-                alt.Tooltip("year:Q", title="Year", format="d"),
-                alt.Tooltip("access_rate:Q", title="Access rate (%)", format=".1f"),
-            ],
-        )
-        .properties(
-            title=chart_title,
-            width="container",
-            height=400,
-        )
-    )
-
-    source_line = mo.md(
-        "Source: World Bank World Development Indicators; subregions follow the "
-        "UN M49 standard. Countries with no value for a year are left out of "
-        "that year."
-    )
-
-    view = mo.vstack(
-        [
-            controls,
-            mo.md("### Latest year"),
-            mo.ui.table(table_rows, selection=None),
-            mo.md("### Access over time"),
-            chart,
-            source_line,
-        ]
+    view = render_access_results(
+        rows,
+        selected_short_name,
+        controls,
     )
 
     view
