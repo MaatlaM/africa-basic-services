@@ -6,6 +6,8 @@ readme = "README.md"
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "marimo[recommended]",
+    "polars>=1.44.2",
+    "pyarrow>=25.0.1",
     "python-dotenv",
     "requests",
 ]
