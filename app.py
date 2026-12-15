@@ -92,17 +92,29 @@ def _():
 
 @app.cell
 def _(mo):
-    question = mo.ui.text_area(
-        placeholder="How does Botswana compare with its neighbours on electricity since 2015?",
+    question = mo.ui.text(
+        placeholder="e.g. How is Kenya doing on water?",
         label="Your question",
+        full_width=True,
     )
     ask_button = mo.ui.run_button(label="Ask")
 
     mo.vstack(
         [
-            mo.md("## Ask in your own words"),
-            question,
-            ask_button,
+            mo.md(
+                "# Basic Services in Africa\n\n"
+                "Compare access to electricity, water, sanitation, internet "
+                "and clean cooking across African countries, and see how many "
+                "people are still without them. Ask a question in your own "
+                "words, or choose a subregion from the lists."
+            ),
+            mo.md("## Ask in Your Own Words"),
+            mo.hstack(
+                [question, ask_button],
+                widths=[8, 1],
+                align="end",
+                wrap=True,
+            ),
         ]
     )
     return ask_button, question
@@ -297,7 +309,7 @@ def _(alt, latest_by_country, mo):
             contents.append(controls)
         contents.extend(
             [
-                mo.md("### Latest year"),
+                mo.md("### Latest Year"),
             ]
         )
         if country_summary is not None:
@@ -305,7 +317,7 @@ def _(alt, latest_by_country, mo):
         contents.extend(
             [
                 mo.ui.table(table_rows, selection=None),
-                mo.md("### Access over time"),
+                mo.md("### Access over Time"),
                 chart,
                 source_line,
             ]
@@ -333,7 +345,8 @@ def _(
 ):
     mo.stop(not ask_button.value)
 
-    values, model_reply = ask_for_values(question.value, instructions)
+    with mo.status.spinner(title="Reading your question…"):
+        values, model_reply = ask_for_values(question.value, instructions)
     problems = check_values(values, subregions, indicator_labels, country_names)
 
     if problems:
@@ -433,10 +446,11 @@ def _(mo, subregions, indicators):
         [subregion_dropdown, indicator_dropdown, start_year_dropdown],
         justify="start",
         gap=1,
+        wrap=True,
     )
     controls = mo.vstack(
         [
-            mo.md("## Or choose from the lists"),
+            mo.md("## Or Choose from the Lists"),
             controls,
         ]
     )
