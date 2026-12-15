@@ -93,7 +93,7 @@ def _():
 @app.cell
 def _(mo):
     question = mo.ui.text(
-        placeholder="e.g. How is Kenya doing on water?",
+        placeholder="How does Kenya compare on water?",
         label="Your question",
         full_width=True,
     )
@@ -103,10 +103,11 @@ def _(mo):
         [
             mo.md(
                 "# Basic Services in Africa\n\n"
-                "Compare access to electricity, water, sanitation, internet "
-                "and clean cooking across African countries, and see how many "
-                "people are still without them. Ask a question in your own "
-                "words, or choose a subregion from the lists."
+                "Millions of people in Africa still live without electricity, safe drinking water or basic sanitation. "
+                "This tool helps development and infrastructure analysts see where those gaps are largest, how many people "
+                "they affect, and whether they are closing, using World Bank data for 54 African countries from 2010 to 2024.\n\n"
+                "**How to use it:** type a question and click **Ask**, or choose a subregion, a service and a start year "
+                "from the lists below. Each answer shows the latest year in a table and the trend in a chart."
             ),
             mo.md("## Ask in Your Own Words"),
             mo.hstack(
@@ -258,16 +259,21 @@ def _(alt, latest_by_country, mo):
                     "(1 = highest access)."
                 )
 
-        chart_titles = {
-            "Electricity": "Access to electricity",
-            "Basic drinking water": "Access to basic drinking water",
-            "Basic sanitation": "Access to basic sanitation",
-            "Internet use": "Internet use",
-            "Clean cooking fuels": "Access to clean cooking fuels",
+        chart_indicator_names = {
+            "Electricity": "Electricity",
+            "Basic drinking water": "Basic Drinking Water",
+            "Basic sanitation": "Basic Sanitation",
+            "Internet use": "Internet",
+            "Clean cooking fuels": "Clean Cooking Fuels",
         }
-        chart_title = (
-            chart_titles[indicator_short_name]
-            + " over time (% of population)"
+        line1 = (
+            "Access to "
+            + chart_indicator_names[indicator_short_name]
+            + " Over Time"
+        )
+        chart_title = alt.TitleParams(
+            text=[line1, "(% of population)"],
+            anchor="middle",
         )
 
         chart = (
@@ -317,7 +323,7 @@ def _(alt, latest_by_country, mo):
         contents.extend(
             [
                 mo.ui.table(table_rows, selection=None),
-                mo.md("### Access over Time"),
+                mo.md("### Access Over Time"),
                 chart,
                 source_line,
             ]
