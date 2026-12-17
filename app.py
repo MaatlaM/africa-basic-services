@@ -522,7 +522,7 @@ def _(alt, latest_by_country, mo):
             )
             group_cards.append(
                 make_card(
-                    "Fastest Improver",
+                    "Biggest Improvement",
                     (
                         f'{group_summary["fastest_improver_change"]:+.1f} points'
                     ),
@@ -1134,8 +1134,6 @@ def _(
                             """
                             SELECT COUNT(*)
                             FROM borders AS b
-                            JOIN countries AS c
-                              ON b.neighbour_code = c.country_code
                             WHERE b.country_code = ?
                               AND b.neighbour_code <> b.country_code
                             """,
@@ -1187,7 +1185,6 @@ def _(connection, get_selection, indicator_labels, mo, set_selection, subregions
             """
             SELECT COUNT(*)
             FROM borders AS b
-            JOIN countries AS c ON b.neighbour_code = c.country_code
             WHERE b.country_code = ?
               AND b.neighbour_code <> b.country_code
             """,
@@ -1315,16 +1312,37 @@ def _(connection, get_selection, indicator_labels, mo, set_selection, subregions
         on_change=update_start_year,
     )
 
+    return (
+        subregion_dropdown,
+        indicator_dropdown,
+        start_year_dropdown,
+        update_country,
+        update_compare_with,
+    )
+
+
+@app.cell
+def _(
+    connection,
+    get_selection,
+    indicator_dropdown,
+    mo,
+    start_year_dropdown,
+    subregion_dropdown,
+    update_compare_with,
+    update_country,
+):
+    _selection = get_selection()
     _country_rows = connection.execute(
         "SELECT name FROM countries WHERE subregion = ? ORDER BY name",
-        [_selection["subregion"]],
+        [subregion_dropdown.value],
     ).fetchall()
-    country_options = ["(none)"]
+    _country_options = ["(none)"]
     for _row in _country_rows:
-        country_options.append(_row[0])
+        _country_options.append(_row[0])
 
     country_dropdown = mo.ui.dropdown(
-        options=country_options,
+        options=_country_options,
         value=_selection["country"],
         label="Country",
         on_change=update_country,
@@ -1337,7 +1355,7 @@ def _(connection, get_selection, indicator_labels, mo, set_selection, subregions
         on_change=update_compare_with,
     )
 
-    controls = mo.hstack(
+    controls_row = mo.hstack(
         [
             subregion_dropdown,
             indicator_dropdown,
@@ -1349,50 +1367,25 @@ def _(connection, get_selection, indicator_labels, mo, set_selection, subregions
         gap=1,
         wrap=True,
     )
-
-    controls_contents = [
-        mo.md("### Or Choose from the Lists"),
-        controls,
-    ]
-    if _selection["comparison_note"] is not None:
-        controls_contents.append(
-            mo.md(_selection["comparison_note"]).style(
-                {
-                    "color": "#6B6878",
-                    "font-size": "0.85rem",
-                    "margin-top": "0px",
-                }
-            )
-        )
     controls = mo.vstack(
-        controls_contents
-    ).style(
-        {
-            "background": "#F5F3F8",
-            "border": "1px solid #E2DEEA",
-            "border-radius": "12px",
-            "padding": "20px",
-            "margin-top": "0px",
-        }
+        [
+            mo.md("### Or Choose from the Lists"),
+            controls_row,
+        ]
     )
 
-    return (
-        controls,
-        subregion_dropdown,
-        indicator_dropdown,
-        start_year_dropdown,
-        country_dropdown,
-        compare_dropdown,
-    )
+    return controls, country_dropdown, compare_dropdown
 
 
 @app.cell
 def _(
     controls,
     indicators,
+    mo,
     access_by_country,
     access_by_neighbours,
     connection,
+    get_selection,
     render_access_results,
     subregion_dropdown,
     indicator_dropdown,
@@ -1408,9 +1401,63 @@ def _(
 
     _use_neighbours = False
     _group_label = _selected_subregion
+    _selection = get_selection()
+    _controls_note = None
     if _selected_compare_with == "Neighbours" and _selected_country != "(none)":
-        _use_neighbours = True
-        _group_label = _selected_country + " and Neighbours"
+        _country_code_row = connection.execute(
+            "SELECT country_code FROM countries WHERE name = ?",
+            [_selected_country],
+        ).fetchone()
+        if _country_code_row is None:
+            raise ValueError(f"No country code found for {_selected_country!r}.")
+        _neighbour_count_row = connection.execute(
+            """
+            SELECT COUNT(*)
+            FROM borders AS b
+            WHERE b.country_code = ?
+              AND b.neighbour_code <> b.country_code
+            """,
+            [_country_code_row[0]],
+        ).fetchone()
+        if _neighbour_count_row[0] > 0:
+            _use_neighbours = True
+            _group_label = _selected_country + " and Neighbours"
+        else:
+            _controls_note = (
+                f"{_selected_country} has no African land neighbours, "
+                "so its subregion is shown."
+            )
+    elif (
+        _selected_compare_with == "Neighbours"
+        and _selected_country == "(none)"
+    ):
+        _controls_note = (
+            f"No country chosen, so all of {_selected_subregion} is "
+            "shown. Choose a country to compare it with its neighbours."
+        )
+    elif _selection["comparison_note"] is not None:
+        _controls_note = _selection["comparison_note"]
+
+    controls_contents = [controls]
+    if _controls_note is not None:
+        controls_contents.append(
+            mo.md(_controls_note).style(
+                {
+                    "color": "#6B6878",
+                    "font-size": "0.85rem",
+                    "margin-top": "0px",
+                }
+            )
+        )
+    controls_with_note = mo.vstack(controls_contents).style(
+        {
+            "background": "#F5F3F8",
+            "border": "1px solid #E2DEEA",
+            "border-radius": "12px",
+            "padding": "20px",
+            "margin-top": "0px",
+        }
+    )
 
     indicator_code = None
     for _indicator_label, _indicator_code in indicators:
@@ -1451,7 +1498,7 @@ def _(
         access_results["rows"],
         _selected_indicator,
         _selected_start_year,
-        controls,
+        controls_with_note,
         country_name=focus_country,
         group_label=_group_label,
         group_summary=access_results["summary"],
@@ -1495,7 +1542,7 @@ def _(banner_intro, chart, mo, view):
                         "not a simple average of country rates.\n"
                         "- Spread between countries = highest minus lowest country rate in "
                         "the latest year.\n"
-                        "- Fastest improver = the largest rise in percentage points from the "
+                        "- Biggest improvement = the largest rise in percentage points from the "
                         "start year to the latest year.\n"
                         "- Rank: 1 = highest access among the countries shown in the latest "
                         "year."
