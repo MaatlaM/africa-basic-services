@@ -399,12 +399,22 @@ def _(alt, latest_by_country, mo):
                 + "</div></div>"
             )
 
-        def card_grid(cards, card_count):
+        def card_grid(cards, card_count, title_labels):
             card_markup = ""
             for card_markup_item in cards:
                 card_markup += card_markup_item
+            titles_need_two_lines = False
+            for title in title_labels:
+                if len(title) > 28:
+                    titles_need_two_lines = True
+                    break
+            grid_class = "glance-grid"
+            if titles_need_two_lines:
+                grid_class += " has-two-line-titles"
             return mo.Html(
-                '<div class="glance-grid" style="--card-count: '
+                '<div class="'
+                + grid_class
+                + '" style="--card-count: '
                 + str(card_count)
                 + ';">'
                 + card_markup
@@ -435,7 +445,12 @@ def _(alt, latest_by_country, mo):
               font-size: 0.78rem;
               font-weight: 600;
               margin-bottom: 8px;
-              white-space: nowrap;
+              white-space: normal;
+              overflow-wrap: anywhere;
+            }
+            .glance-grid.has-two-line-titles .glance-card-title {
+              height: 2.4em;
+              line-height: 1.2;
             }
             .glance-card-number {
               color: #17151C;
@@ -479,6 +494,8 @@ def _(alt, latest_by_country, mo):
             )
 
             group_cards = []
+            group_card_titles = []
+            group_card_titles.append("Overall Access Rate")
             group_cards.append(
                 make_card(
                     "Overall Access Rate",
@@ -487,6 +504,7 @@ def _(alt, latest_by_country, mo):
                     "group-glance-card",
                 ),
             )
+            group_card_titles.append("People Without Access")
             group_cards.append(
                 make_card(
                     "People Without Access",
@@ -497,6 +515,7 @@ def _(alt, latest_by_country, mo):
                     "group-glance-card",
                 ),
             )
+            group_card_titles.append("Spread Between Countries")
             group_cards.append(
                 make_card(
                     "Spread Between Countries",
@@ -504,12 +523,15 @@ def _(alt, latest_by_country, mo):
                         f'{group_summary["spread_between_countries"]:.1f} points'
                     ),
                     (
-                        f'{group_summary["highest_access_country"]} · '
-                        f'{group_summary["biggest_gap_country"]}'
+                        f'{group_summary["highest_access_country"]} '
+                        f'{group_summary["highest_access_rate"]:.1f}% · '
+                        f'{group_summary["biggest_gap_country"]} '
+                        f'{group_summary["biggest_gap_rate"]:.1f}%'
                     ),
                     "group-glance-card",
                 ),
             )
+            group_card_titles.append("Most People Without Access")
             group_cards.append(
                 make_card(
                     "Most People Without Access",
@@ -520,6 +542,7 @@ def _(alt, latest_by_country, mo):
                     "group-glance-card",
                 ),
             )
+            group_card_titles.append("Biggest Improvement")
             group_cards.append(
                 make_card(
                     "Biggest Improvement",
@@ -534,7 +557,13 @@ def _(alt, latest_by_country, mo):
                 ),
             )
             glance_rows.append(glance_styles)
-            glance_rows.append(card_grid(group_cards, len(group_cards)))
+            glance_rows.append(
+                card_grid(
+                    group_cards,
+                    len(group_cards),
+                    group_card_titles,
+                )
+            )
 
         if country_name is not None:
             country_result = None
@@ -592,6 +621,8 @@ def _(alt, latest_by_country, mo):
                     )
                 )
                 country_cards = []
+                country_card_titles = []
+                country_card_titles.append("Access Rate")
                 country_cards.append(
                     make_card(
                         "Access Rate",
@@ -600,6 +631,7 @@ def _(alt, latest_by_country, mo):
                         "country-glance-card",
                     ),
                 )
+                country_card_titles.append("People Without Access")
                 country_cards.append(
                     make_card(
                         "People Without Access",
@@ -610,6 +642,7 @@ def _(alt, latest_by_country, mo):
                         "country-glance-card",
                     ),
                 )
+                country_card_titles.append(f"Rank in {group_label}")
                 country_cards.append(
                     make_card(
                         f"Rank in {group_label}",
@@ -618,6 +651,7 @@ def _(alt, latest_by_country, mo):
                         "country-glance-card",
                     ),
                 )
+                country_card_titles.append(f"Change Since {int(start_year)}")
                 country_cards.append(
                     make_card(
                         f"Change Since {int(start_year)}",
@@ -629,6 +663,7 @@ def _(alt, latest_by_country, mo):
                         "country-glance-card",
                     )
                 )
+                country_card_titles.append(f"Vs {group_label}")
                 country_cards.append(
                     make_card(
                         f"Vs {group_label}",
@@ -637,7 +672,13 @@ def _(alt, latest_by_country, mo):
                         "country-glance-card",
                     )
                 )
-                glance_rows.append(card_grid(country_cards, len(country_cards)))
+                glance_rows.append(
+                    card_grid(
+                        country_cards,
+                        len(country_cards),
+                        country_card_titles,
+                    )
+                )
 
         chart_indicator_names = {
             "Electricity": "Electricity",
