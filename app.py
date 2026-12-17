@@ -78,6 +78,23 @@ def _():
     for row in country_rows:
         country_names.append(row[0])
 
+    latest_year_row = connection.execute(
+        "SELECT MAX(year) FROM observations"
+    ).fetchone()
+    if latest_year_row is None or latest_year_row[0] is None:
+        raise ValueError("No observation years found in the database.")
+    start_years = list(range(2010, int(latest_year_row[0])))
+
+    def nearest_start_year(year):
+        nearest_year = start_years[0]
+        nearest_distance = abs(year - nearest_year)
+        for allowed_year in start_years:
+            distance = abs(year - allowed_year)
+            if distance < nearest_distance:
+                nearest_year = allowed_year
+                nearest_distance = distance
+        return nearest_year
+
     instructions = make_instructions(subregions, indicator_labels, country_names)
 
     return (
@@ -91,6 +108,8 @@ def _():
         ask_for_values,
         check_values,
         instructions,
+        start_years,
+        nearest_start_year,
     )
 
 
@@ -1101,8 +1120,10 @@ def _(
     country_names,
     get_selection,
     indicator_labels,
+    nearest_start_year,
     question,
     set_selection,
+    start_years,
     subregions,
     ask_for_values,
     check_values,
@@ -1131,6 +1152,15 @@ def _(
                 kind="warn",
             )
         else:
+            requested_start_year = values.get("start_year")
+            start_year_was_adjusted = False
+            if (
+                isinstance(requested_start_year, int)
+                and not isinstance(requested_start_year, bool)
+                and requested_start_year not in start_years
+            ):
+                values["start_year"] = nearest_start_year(requested_start_year)
+                start_year_was_adjusted = True
             problems = check_values(values, subregions, indicator_labels, country_names)
 
             if problems:
@@ -1190,6 +1220,11 @@ def _(
                     f"Read as: {_selected_subregion}; {values['indicator']}; "
                     f"from {values['start_year']}"
                 )
+                if start_year_was_adjusted:
+                    selected_read_as += (
+                        f" (adjusted from {requested_start_year} to the nearest "
+                        "allowed year)"
+                    )
                 if country is not None:
                     selected_read_as += f"; country {country}"
                 if _selected_compare_with == "Neighbours":
@@ -1214,7 +1249,16 @@ def _(
 
 
 @app.cell
-def _(connection, get_selection, indicator_labels, mo, set_selection, subregions):
+def _(
+    connection,
+    get_selection,
+    indicator_labels,
+    mo,
+    nearest_start_year,
+    set_selection,
+    start_years,
+    subregions,
+):
     def country_has_neighbours(country_name):
         country_row = connection.execute(
             "SELECT country_code FROM countries WHERE name = ?",
@@ -1347,8 +1391,12 @@ def _(connection, get_selection, indicator_labels, mo, set_selection, subregions
     )
 
     start_year_dropdown = mo.ui.dropdown(
-        options=list(range(2010, 2025)),
-        value=_selection["start_year"],
+        options=start_years,
+        value=(
+            _selection["start_year"]
+            if _selection["start_year"] in start_years
+            else nearest_start_year(_selection["start_year"])
+        ),
         label="Start year",
         on_change=update_start_year,
     )
