@@ -178,7 +178,94 @@ def _(connection):
         after_count = len(rows)
         print("Before population join:", before_count)
         print("After population join:", after_count)
-        return rows
+
+        summary = None
+        if rows:
+            latest = {}
+            earliest = {}
+            for row in rows:
+                country = row["country_name"]
+                if country not in latest:
+                    latest[country] = row
+                    earliest[country] = row
+                else:
+                    if row["year"] > latest[country]["year"]:
+                        latest[country] = row
+                    if row["year"] < earliest[country]["year"]:
+                        earliest[country] = row
+
+            total_population = 0
+            total_people_with_access = 0
+            total_people_without_access = 0
+            biggest_gap = None
+            highest_access = None
+            most_people_without_access = None
+            fastest_improver = None
+            latest_year = None
+
+            for country in latest:
+                latest_row = latest[country]
+                earliest_row = earliest[country]
+                population = latest_row["population"]
+                people_with_access = population * latest_row["access_rate"] / 100.0
+                people_without_access = latest_row["people_without_access"]
+                change_pp = (
+                    latest_row["access_rate"] - earliest_row["access_rate"]
+                )
+
+                total_population += population
+                total_people_with_access += people_with_access
+                total_people_without_access += people_without_access
+                if latest_year is None or latest_row["year"] > latest_year:
+                    latest_year = latest_row["year"]
+
+                if (
+                    biggest_gap is None
+                    or latest_row["access_rate"] < biggest_gap["access_rate"]
+                ):
+                    biggest_gap = latest_row
+                if (
+                    highest_access is None
+                    or latest_row["access_rate"] > highest_access["access_rate"]
+                ):
+                    highest_access = latest_row
+                if (
+                    most_people_without_access is None
+                    or people_without_access
+                    > most_people_without_access["people_without_access"]
+                ):
+                    most_people_without_access = latest_row
+                if (
+                    fastest_improver is None
+                    or change_pp > fastest_improver["change_pp"]
+                ):
+                    fastest_improver = {
+                        "country_name": country,
+                        "change_pp": change_pp,
+                    }
+
+            summary = {
+                "overall_access_rate": (
+                    total_people_with_access / total_population * 100.0
+                ),
+                "total_people_without_access": total_people_without_access,
+                "biggest_gap_country": biggest_gap["country_name"],
+                "biggest_gap_rate": biggest_gap["access_rate"],
+                "highest_access_country": highest_access["country_name"],
+                "highest_access_rate": highest_access["access_rate"],
+                "spread_between_countries": (
+                    highest_access["access_rate"] - biggest_gap["access_rate"]
+                ),
+                "most_people_country": most_people_without_access["country_name"],
+                "most_people_without_access": (
+                    most_people_without_access["people_without_access"]
+                ),
+                "fastest_improver_country": fastest_improver["country_name"],
+                "fastest_improver_change": fastest_improver["change_pp"],
+                "latest_year": latest_year,
+            }
+
+        return {"rows": rows, "summary": summary}
 
     return (access_by_country,)
 
@@ -215,10 +302,14 @@ def _(alt, latest_by_country, mo):
     def render_access_results(
         rows,
         indicator_short_name,
+        start_year,
         controls=None,
         country_name=None,
         country_subregion=None,
+        group_summary=None,
     ):
+        from html import escape
+
         latest_rows = latest_by_country(rows)
 
         table_rows = []
@@ -235,7 +326,158 @@ def _(alt, latest_by_country, mo):
                 }
             )
 
-        country_summary = None
+        def make_card(label, value, note, card_class, number_class=""):
+            return (
+                '<div class="glance-card '
+                + card_class
+                + '"><div class="glance-card-title">'
+                + escape(label)
+                + '</div><div class="glance-card-number '
+                + number_class
+                + '">'
+                + escape(value)
+                + '</div><div class="glance-card-note">'
+                + escape(note)
+                + "</div></div>"
+            )
+
+        def card_grid(cards, card_count):
+            card_markup = ""
+            for card_markup_item in cards:
+                card_markup += card_markup_item
+            return mo.Html(
+                '<div class="glance-grid" style="--card-count: '
+                + str(card_count)
+                + ';">'
+                + card_markup
+                + "</div>"
+            )
+
+        glance_styles = mo.Html(
+            """
+            <style>
+            .glance-grid {
+              display: grid;
+              grid-template-columns: repeat(var(--card-count), minmax(0, 1fr));
+              gap: 12px;
+            }
+            .glance-card {
+              min-width: 0;
+              padding: 14px;
+              background: white;
+              border: 1.5px solid #E2DEEA;
+              border-radius: 12px;
+              overflow-wrap: anywhere;
+            }
+            .glance-card-title, .glance-card-note {
+              color: #6B6878;
+              font-size: 0.78rem;
+            }
+            .glance-card-title {
+              font-size: 0.78rem;
+              font-weight: 600;
+              margin-bottom: 8px;
+              white-space: nowrap;
+            }
+            .glance-card-number {
+              color: #17151C;
+              font-size: 1.6rem;
+              font-weight: 700;
+              line-height: 1.15;
+              margin-bottom: 6px;
+            }
+            .country-glance-card {
+              border-left: 4px solid #F2A900;
+              border-radius: 12px;
+            }
+            @media (max-width: 900px) {
+              .glance-grid {
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+              }
+            }
+            @media (max-width: 600px) {
+              .glance-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+              }
+            }
+            </style>
+            """
+        )
+
+        glance_rows = []
+        if group_summary is not None:
+            latest_year = int(group_summary["latest_year"])
+            group_label = (
+                f"{country_subregion} · {indicator_short_name} · Latest Year "
+                f"{latest_year}"
+            )
+            glance_rows.append(
+                mo.md(group_label).style(
+                    {
+                        "color": "#6B6878",
+                        "font-size": "0.78rem",
+                    }
+                )
+            )
+
+            group_cards = []
+            group_cards.append(
+                make_card(
+                    "Overall Access Rate",
+                    f'{round(group_summary["overall_access_rate"], 1):.1f}%',
+                    "weighted by population",
+                    "group-glance-card",
+                ),
+            )
+            group_cards.append(
+                make_card(
+                    "People Without Access",
+                    (
+                        f'{group_summary["total_people_without_access"] / 1_000_000:.1f} million'
+                    ),
+                    "estimate",
+                    "group-glance-card",
+                ),
+            )
+            group_cards.append(
+                make_card(
+                    "Spread Between Countries",
+                    (
+                        f'{group_summary["spread_between_countries"]:.1f} points'
+                    ),
+                    (
+                        f'{group_summary["highest_access_country"]} · '
+                        f'{group_summary["biggest_gap_country"]}'
+                    ),
+                    "group-glance-card",
+                ),
+            )
+            group_cards.append(
+                make_card(
+                    "Most People Without Access",
+                    (
+                        f'{group_summary["most_people_without_access"] / 1_000_000:.1f} million'
+                    ),
+                    group_summary["most_people_country"],
+                    "group-glance-card",
+                ),
+            )
+            group_cards.append(
+                make_card(
+                    "Fastest Improver",
+                    (
+                        f'{group_summary["fastest_improver_change"]:+.1f} points'
+                    ),
+                    (
+                        f'{group_summary["fastest_improver_country"]}, '
+                        f'since {start_year}'
+                    ),
+                    "group-glance-card",
+                ),
+            )
+            glance_rows.append(glance_styles)
+            glance_rows.append(card_grid(group_cards, len(group_cards)))
+
         if country_name is not None:
             country_result = None
             for row in latest_rows:
@@ -249,15 +491,95 @@ def _(alt, latest_by_country, mo):
                     if row["access_rate"] > country_result["access_rate"]:
                         country_rank += 1
 
-                country_summary = (
-                    f"{country_name}, {int(country_result['year'])}: "
-                    f"{round(country_result['access_rate'], 1)}% have "
-                    f"{indicator_short_name.lower()}; about "
-                    f"{round(country_result['people_without_access']):,} "
-                    f"people without it. Rank {country_rank} of "
-                    f"{len(latest_rows)} in {country_subregion} "
-                    "(1 = highest access)."
+                country_start = None
+                for row in rows:
+                    if row["country_name"] == country_name:
+                        if country_start is None:
+                            country_start = row
+                        elif row["year"] < country_start["year"]:
+                            country_start = row
+
+                change_points = None
+                if country_start is not None:
+                    change_points = (
+                        country_result["access_rate"]
+                        - country_start["access_rate"]
+                    )
+                    country_start_year = int(country_start["year"])
+                else:
+                    country_start_year = int(start_year)
+
+                if change_points is None:
+                    change_text = "N/A"
+                else:
+                    change_text = f"{change_points:+.1f} points"
+
+                country_vs_group = (
+                    country_result["access_rate"]
+                    - group_summary["overall_access_rate"]
                 )
+                if country_vs_group > 0:
+                    vs_group_text = f"{country_vs_group:+.1f} above"
+                elif country_vs_group < 0:
+                    vs_group_text = f"{country_vs_group:.1f} below"
+                else:
+                    vs_group_text = "0.0 at average"
+
+                glance_rows.append(
+                    mo.md(f"### {country_name}").style(
+                        {
+                            "font-weight": "400",
+                            "margin-top": "8px",
+                        }
+                    )
+                )
+                country_cards = []
+                country_cards.append(
+                    make_card(
+                        "Access Rate",
+                        f'{round(country_result["access_rate"], 1):.1f}%',
+                        f'latest year {int(country_result["year"])}',
+                        "country-glance-card",
+                    ),
+                )
+                country_cards.append(
+                    make_card(
+                        "People Without Access",
+                        (
+                            f'{country_result["people_without_access"] / 1_000_000:.1f} million'
+                        ),
+                        "estimate",
+                        "country-glance-card",
+                    ),
+                )
+                country_cards.append(
+                    make_card(
+                        f"Rank in {country_subregion}",
+                        f"{country_rank} of {len(latest_rows)}",
+                        "1 = highest access",
+                        "country-glance-card",
+                    ),
+                )
+                country_cards.append(
+                    make_card(
+                        f"Change Since {int(start_year)}",
+                        change_text,
+                        (
+                            f'from {country_start_year} to '
+                            f'{int(country_result["year"])}'
+                        ),
+                        "country-glance-card",
+                    )
+                )
+                country_cards.append(
+                    make_card(
+                        f"Vs {country_subregion}",
+                        vs_group_text,
+                        "compared with weighted group rate",
+                        "country-glance-card",
+                    )
+                )
+                glance_rows.append(card_grid(country_cards, len(country_cards)))
 
         chart_indicator_names = {
             "Electricity": "Electricity",
@@ -276,19 +598,189 @@ def _(alt, latest_by_country, mo):
             anchor="middle",
         )
 
-        chart = (
-            alt.Chart(alt.Data(values=rows))
-            .mark_line(point=True)
+        chart_palette = [
+            "#4B2E83",
+            "#F2A900",
+            "#6B6878",
+            "#8E7CC3",
+            "#2F4858",
+            "#C97B2B",
+            "#B5A8D6",
+            "#5E8B7E",
+            "#9C4F6B",
+            "#D9B44A",
+            "#3E5C9A",
+            "#A67B5B",
+            "#7A6F9B",
+            "#C4A1C9",
+            "#4F6D7A",
+            "#E0A890",
+            "#8C6D46",
+            "#5B5470",
+        ]
+        chart_rows = []
+        for row in rows:
+            chart_row = dict(row)
+            chart_row["country"] = row["country_name"]
+            chart_rows.append(chart_row)
+
+        sorted_latest_rows = []
+        for row in latest_rows:
+            sorted_latest_rows.append(row)
+        for i in range(len(sorted_latest_rows)):
+            for j in range(i + 1, len(sorted_latest_rows)):
+                if (
+                    sorted_latest_rows[j]["access_rate"]
+                    > sorted_latest_rows[i]["access_rate"]
+                ):
+                    temp = sorted_latest_rows[i]
+                    sorted_latest_rows[i] = sorted_latest_rows[j]
+                    sorted_latest_rows[j] = temp
+
+        country_sort = []
+        for row in sorted_latest_rows:
+            country_sort.append(row["country_name"])
+
+        overlap_threshold = 1.0
+        if rows:
+            highest_access = rows[0]["access_rate"]
+            lowest_access = rows[0]["access_rate"]
+            for row in rows:
+                if row["access_rate"] > highest_access:
+                    highest_access = row["access_rate"]
+                if row["access_rate"] < lowest_access:
+                    lowest_access = row["access_rate"]
+            if highest_access != lowest_access:
+                overlap_threshold = 6 * (highest_access - lowest_access) / 450
+
+        overlap_groups = []
+        current_overlap_group = []
+        for row in sorted_latest_rows:
+            if not current_overlap_group:
+                current_overlap_group.append(row)
+            elif (
+                current_overlap_group[-1]["access_rate"] - row["access_rate"]
+                <= overlap_threshold
+            ):
+                current_overlap_group.append(row)
+            else:
+                if len(current_overlap_group) >= 2:
+                    overlap_groups.append(current_overlap_group)
+                current_overlap_group = [row]
+        if len(current_overlap_group) >= 2:
+            overlap_groups.append(current_overlap_group)
+
+        chart_notes = [
+            "Source: World Bank World Development Indicators.",
+            (
+                "Where the World Bank has no figure for a country in a year, "
+                "that year is skipped and the line joins the years either side."
+            ),
+            (
+                "Countries in the legend are listed from highest to lowest "
+                "access in the latest year."
+            ),
+        ]
+        latest_chart_year = None
+        for row in sorted_latest_rows:
+            if latest_chart_year is None or row["year"] > latest_chart_year:
+                latest_chart_year = int(row["year"])
+        for overlap_group in overlap_groups:
+            group_countries = []
+            for row in overlap_group:
+                access_rate = row["access_rate"]
+                if access_rate == round(access_rate):
+                    access_text = f"{round(access_rate):.0f}%"
+                else:
+                    access_text = f"{access_rate:.1f}%"
+                group_countries.append(
+                    f'{row["country_name"]} ({access_text})'
+                )
+            if len(group_countries) == 2:
+                country_list = group_countries[0] + " and " + group_countries[1]
+            else:
+                country_list = ", ".join(group_countries[:-1])
+                country_list += " and " + group_countries[-1]
+
+            chart_notes.append(
+                f"Lines close together in {latest_chart_year}: "
+                f"{country_list}."
+            )
+
+        wide_notes = "\n".join(chart_notes)
+        narrow_note_lines = []
+        for note in chart_notes:
+            words = note.split()
+            current_line = ""
+            for word in words:
+                if current_line and len(current_line) + 1 + len(word) > 60:
+                    narrow_note_lines.append(current_line)
+                    current_line = word
+                elif current_line:
+                    current_line += " " + word
+                else:
+                    current_line = word
+            if current_line:
+                narrow_note_lines.append(current_line)
+        narrow_notes = "\n".join(narrow_note_lines)
+
+        focus_country_condition = None
+        default_point_size = 30
+        if country_name is not None:
+            focus_country_condition = alt.datum.country == country_name
+        else:
+            default_point_size = 36
+
+        line_opacity = alt.value(1)
+        line_width = alt.value(2)
+        point_size = alt.value(default_point_size)
+        if focus_country_condition is not None:
+            line_opacity = alt.condition(
+                focus_country_condition,
+                alt.value(1),
+                alt.value(0.8),
+            )
+            line_width = alt.condition(
+                focus_country_condition,
+                alt.value(2.4),
+                alt.value(2),
+            )
+            point_size = alt.condition(
+                focus_country_condition,
+                alt.value(36),
+                alt.value(30),
+            )
+
+        line_chart = (
+            alt.Chart(alt.Data(values=chart_rows))
+            .mark_line()
             .encode(
                 x=alt.X(
                     "year:Q",
                     title="Year",
                     axis=alt.Axis(format="d", tickMinStep=1),
                 ),
-                y=alt.Y("access_rate:Q", title="Access rate (%)"),
-                color=alt.Color("country_name:N", title="Country"),
+                y=alt.Y(
+                    "access_rate:Q",
+                    title="Access rate (%)",
+                    scale=alt.Scale(zero=False, nice=True),
+                ),
+                color=alt.Color(
+                    "country:N",
+                    title="Country",
+                    legend=alt.Legend(
+                        orient="right",
+                        symbolType="circle",
+                    ),
+                    scale=alt.Scale(
+                        domain=country_sort,
+                        range=chart_palette,
+                    ),
+                ),
+                opacity=line_opacity,
+                size=line_width,
                 tooltip=[
-                    alt.Tooltip("country_name:N", title="Country"),
+                    alt.Tooltip("country:N", title="Country"),
                     alt.Tooltip("year:Q", title="Year", format="d"),
                     alt.Tooltip(
                         "access_rate:Q",
@@ -297,17 +789,77 @@ def _(alt, latest_by_country, mo):
                     ),
                 ],
             )
-            .properties(
-                title=chart_title,
-                width="container",
-                height=400,
-            )
         )
 
-        source_line = mo.md(
-            "Source: World Bank World Development Indicators; subregions follow the "
-            "UN M49 standard. Countries with no value for a year are left out of "
-            "that year."
+        point_chart = (
+            alt.Chart(alt.Data(values=chart_rows))
+            .mark_circle()
+            .encode(
+                x=alt.X(
+                    "year:Q",
+                    title="Year",
+                    axis=alt.Axis(format="d", tickMinStep=1),
+                ),
+                y=alt.Y(
+                    "access_rate:Q",
+                    title="Access rate (%)",
+                    scale=alt.Scale(zero=False, nice=True),
+                ),
+                color=alt.Color(
+                    "country:N",
+                    title="Country",
+                    scale=alt.Scale(
+                        domain=country_sort,
+                        range=chart_palette,
+                    ),
+                    legend=None,
+                ),
+                opacity=line_opacity,
+                size=point_size,
+                tooltip=[
+                    alt.Tooltip("country:N", title="Country"),
+                    alt.Tooltip("year:Q", title="Year", format="d"),
+                    alt.Tooltip(
+                        "access_rate:Q",
+                        title="Access rate (%)",
+                        format=".1f",
+                    ),
+                ],
+            )
+        )
+        chart_source = (
+            alt.Chart(
+                alt.Data(
+                    values=[
+                        {
+                            "wide_notes": wide_notes,
+                            "narrow_notes": narrow_notes,
+                        }
+                    ]
+                )
+            )
+            .transform_calculate(
+                notes="width > 700 ? datum.wide_notes : datum.narrow_notes"
+            )
+            .mark_text(
+                align="left",
+                baseline="top",
+                clip=False,
+                fontSize=11,
+                color="#6B6878",
+                lineBreak="\n",
+            )
+            .encode(
+                x=alt.value(0),
+                y=alt.value(450 + 45),
+                text="notes:N",
+            )
+        )
+        chart = alt.layer(line_chart, point_chart, chart_source).properties(
+            title=chart_title,
+            width="container",
+            height=450,
+            autosize=alt.AutoSizeParams(type="fit-x", contains="padding"),
         )
 
         contents = []
@@ -315,30 +867,48 @@ def _(alt, latest_by_country, mo):
             contents.append(controls)
         contents.extend(
             [
+                mo.md("## At a Glance").style(
+                    {"margin-top": "36px", "margin-bottom": "12px"}
+                ),
+            ]
+        )
+        if glance_rows:
+            contents.append(mo.vstack(glance_rows, gap=0.75))
+        contents.extend(
+            [
                 mo.md("## Latest Year").style(
                     {"margin-top": "36px", "margin-bottom": "12px"}
                 ),
             ]
         )
-        if country_summary is not None:
-            contents.append(mo.md(country_summary))
         contents.extend(
             [
-                mo.ui.table(table_rows, selection=None),
+                mo.ui.table(
+                    table_rows,
+                    selection=None,
+                    show_search=False,
+                    show_column_summaries=False,
+                    show_data_types=False,
+                    show_download=False,
+                    text_justify_columns={
+                        "Year": "right",
+                        "Access rate (%)": "right",
+                        "Population": "right",
+                        "People without access (estimate)": "right",
+                    },
+                ),
                 mo.md("## Access Over Time").style(
                     {"margin-top": "36px", "margin-bottom": "12px"}
                 ),
-                chart,
-                source_line,
             ]
         )
-        return mo.vstack(contents)
+        return mo.vstack(contents), chart
 
     return (render_access_results,)
 
 
 @app.cell
-def _(ask_button, mo, question):
+def _(ask_button, get_selection, mo, question):
     banner_title = mo.Html(
         '<h1 style="color:white; font-size:2.2rem; font-weight:700; margin:0">'
         "Basic Services in Africa</h1>"
@@ -399,6 +969,22 @@ def _(ask_button, mo, question):
             wrap=True,
         ),
     ]
+    _selection = get_selection()
+    read_as = (
+        f"Read as: {_selection['subregion']}; {_selection['indicator']}; "
+        f"from {_selection['start_year']}"
+    )
+    if _selection["focus_country"] is not None:
+        read_as += f"; country {_selection['focus_country']}"
+    ask_panel_contents.append(
+        mo.md(read_as).style(
+            {
+                "color": "#6B6878",
+                "font-size": "0.78rem",
+                "margin-top": "6px",
+            }
+        )
+    )
 
     ask_panel = mo.vstack(ask_panel_contents).style(
         {
@@ -476,15 +1062,7 @@ def _(
                         "focus_country": country,
                     }
                 )
-
-                read_as = (
-                    f"Read as: {selected_subregion}; {values['indicator']}; "
-                    f"from {values['start_year']}"
-                )
-                if country is not None:
-                    read_as += f"; country {country}"
-
-                ai_contents = [mo.md(read_as)]
+                ai_contents = []
                 question_lower = question.value.lower()
                 if "neighbour" in question_lower or "neighbor" in question_lower:
                     ai_contents.append(
@@ -493,9 +1071,13 @@ def _(
                             "countries in other subregions are not included."
                         )
                     )
-                ai_view = mo.vstack(ai_contents)
+                if ai_contents:
+                    ai_view = mo.vstack(ai_contents)
 
-    ai_view
+    ai_output = None
+    if ask_button.value:
+        ai_output = ai_view
+    ai_output
     return (ai_view,)
 
 
@@ -573,6 +1155,7 @@ def _(get_selection, indicator_labels, mo, set_selection, subregions):
             "border": "1px solid #E2DEEA",
             "border-radius": "12px",
             "padding": "20px",
+            "margin-top": "0px",
         }
     )
 
@@ -598,22 +1181,30 @@ def _(
             f"No database code found for indicator {_selection['indicator']!r}."
         )
 
-    rows = access_by_country(
+    access_results = access_by_country(
         _selection["subregion"],
         indicator_code,
         _selection["start_year"],
     )
 
-    view = render_access_results(
-        rows,
+    view, chart = render_access_results(
+        access_results["rows"],
         _selection["indicator"],
+        _selection["start_year"],
         controls,
         country_name=_selection["focus_country"],
         country_subregion=_selection["subregion"],
+        group_summary=access_results["summary"],
     )
 
     view
-    return (view,)
+    return view, chart
+
+
+@app.cell
+def _(chart):
+    chart
+    return
 
 
 if __name__ == "__main__":
