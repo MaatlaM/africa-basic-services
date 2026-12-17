@@ -129,13 +129,11 @@ def _(connection):
             SELECT COUNT(*)
             FROM observations AS a
             JOIN countries AS c ON a.country_code = c.country_code
-            JOIN indicators AS i ON a.indicator_code = i.indicator_code
             WHERE c.subregion = ?
               AND a.indicator_code = ?
-              AND i.indicator_code = ?
               AND a.year >= ?
             """,
-            [subregion, indicator_code, indicator_code, start_year],
+            [subregion, indicator_code, start_year],
         ).fetchone()
         before_count = before_row[0]
 
@@ -149,18 +147,16 @@ def _(connection):
                 (100 - a.value) / 100.0 * p.value AS people_without_access
             FROM observations AS a
             JOIN countries AS c ON a.country_code = c.country_code
-            JOIN indicators AS i ON a.indicator_code = i.indicator_code
             JOIN observations AS p
               ON a.country_code = p.country_code
              AND a.year = p.year
             WHERE c.subregion = ?
               AND a.indicator_code = ?
-              AND i.indicator_code = ?
               AND p.indicator_code = 'SP.POP.TOTL'
               AND a.year >= ?
             ORDER BY c.name, a.year
             """,
-            [subregion, indicator_code, indicator_code, start_year],
+            [subregion, indicator_code, start_year],
         ).fetchall()
 
         rows = []
