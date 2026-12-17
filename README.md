@@ -43,7 +43,17 @@ For development and infrastructure analysts: type a question in your own words, 
 
 ## The person who tried it
 
-_To be written after Yves tries it._
+My plan named Yves Kalinijabo as the tester. He had not been able to try the app by the deadline, so a classmate tested it instead.
+
+**Who.** Rashmi Tripathi, an engineer and entrepreneur from Mumbai, India, and a classmate in Babson's 2-Year MBA program. Her experience spans cross-border payments, e-commerce, quick commerce and insurance, including client-side government projects in India and Dubai, and solar power projects focused on energy management. She is passionate about entrepreneurship through acquisition (ETA), sustainability, and the future of energy. She is not an expert on African development data, which made her a good test of whether the app explains itself.
+
+**What she did.** She opened the live app, tried the example question "How does Kenya compare on water?", then changed the subregion and start year from the lists.
+
+**What she found, and what changed.**
+- *"I was not able to understand what's Fastest Improver."* Renamed **Biggest Improvement**, since it measures the total rise over the period, not speed.
+- *She set the start year to 2024 and the change figures showed 0.* That is correct (2024 is the latest year, so there is nothing to compare), but the option was not useful: the Biggest Improvement card even named a country when nobody had improved. The start year list now ends at 2023, and a typed question asking about 2024 is adjusted to 2023 with a note in the "Read as" line.
+- *She suggested a single scrolling page for the table.* The table already lets the user show more rows per page, so I left it.
+- *A map or flags would help, since many countries were new to her.* Not done; listed under Going further.
 
 ## How I know these numbers are right
 
@@ -66,7 +76,7 @@ Run it with `uv run python check_numbers.py`.
 
 ### The SQL join
 
-[app.py, lines 140–160](https://github.com/MaatlaM/africa-basic-services/blob/main/app.py#L140-L160)
+[app.py, lines 251–271](https://github.com/MaatlaM/africa-basic-services/blob/main/app.py#L251-L271)
 
 For each country in the chosen subregion and each year from the start year, the query returns the access rate, the population, and an estimate of the people without access.
 
@@ -79,10 +89,11 @@ For each country in the chosen subregion and each year from the start year, the 
 The user's choices go in as `?` parameters, never pasted into the SQL text. The app prints the row count before and after the population join (50 and 50 for Southern Africa from 2015), which shows the join neither dropped nor duplicated rows.
 
 **Second join: neighbours.** When **Compare with** is set to Neighbours, a second query starts from `borders` (one row per pair of African countries sharing a land border, plus each country paired with itself) and joins it to `observations` on `neighbour_code = country_code`, then to `countries` and to the population rows as above. For Botswana it returns Botswana, Namibia, South Africa, Zambia and Zimbabwe. The row count before and after the population join is 50 and 50 (5 countries × 10 years).
+See [app.py, lines 306–327](https://github.com/MaatlaM/africa-basic-services/blob/main/app.py#L306-L327).
 
 ### The AI step
 
-[ai_step.py](https://github.com/MaatlaM/africa-basic-services/blob/main/ai_step.py) · [app.py, the Ask cell from line 999](https://github.com/MaatlaM/africa-basic-services/blob/main/app.py#L999)
+[ai_step.py](https://github.com/MaatlaM/africa-basic-services/blob/main/ai_step.py) · [app.py, the Ask cell from line 1116](https://github.com/MaatlaM/africa-basic-services/blob/main/app.py#L1116)
 
 When the user clicks **Ask**, `ask_for_values` sends their sentence to a DeepSeek model through OpenRouter, with instructions listing the valid subregions, services and country names. The model returns JSON: country, subregion, service, start year, and whether the user asked about neighbours. `check_values` then rejects anything not in those lists, so "Tell me about Europe" gets a message instead of a guess. Valid values fill in the dropdowns, and the same SQL query runs with them. The model never produces a number; every number comes from the database.
 
@@ -100,13 +111,15 @@ When the user clicks **Ask**, `ask_for_values` sends their sentence to a DeepSee
 
 **Other AI output I did not accept as-is:**
 - **Join check.** The first version of `db/build.py` only reported the row count after both joins together, so it couldn't show whether either join changed the count on its own. I had it report the count before joining, after joining `countries`, and after joining `indicators` (5,574 → 5,574 → 5,574), and stop with an error if either changes.
-- **Legend order.** The agent reported that the legend was sorted from highest to lowest and added a note saying so, but it was still alphabetical. The browser console showed a "conflicting sort properties" warning: the order had been set on only one of the chart's two layers. I had it set once on the shared colour scale ([app.py, lines 764–775](https://github.com/MaatlaM/africa-basic-services/blob/main/app.py#L764-L775)).
+- **Legend order.** The agent reported that the legend was sorted from highest to lowest and added a note saying so, but it was still alphabetical. The browser console showed a "conflicting sort properties" warning: the order had been set on only one of the chart's two layers. I had it set once on the shared colour scale ([app.py, lines 886–897](https://github.com/MaatlaM/africa-basic-services/blob/main/app.py#L886-L897)).
 - **Chart note.** The first "Lines close together" note called South Africa (90.2%) and Eswatini (89.3%) overlapping, though their lines are clearly apart. I tied the rule to the chart's scale and had it list each country's value.
 - **Loading order.** The agent's first fix for a loading problem passed both checks but changed nothing, and its second removed the banner. Testing in a fresh browser tab caught both.
 
 ## Going further
 
-**Comparing a country with its real neighbours.** My plan compared a country with "a subregion or its neighbours", and a classmate suggested the same. I built a `borders` table from GeoNames (`db/get_borders.py`), joined it in the database, and added Country and Compare with choices to the app.
+**Key figures at a glance (classmate feedback #4 in [feedback.md](feedback.md)).** Five cards for the chosen group (overall access rate weighted by population, people without access, the spread between countries, the country with the most people without access, and the biggest improvement since the start year), plus five cards for the chosen country (its rate, people without access, rank, change, and gap to the group). All are calculated in plain Python loops from the rows the SQL query returns, and I checked them by hand for Southern Africa electricity, Western Africa clean cooking and Ghana.
+
+**Comparing a country with its real neighbours.** My plan compared a country with "a subregion or its neighbours", and a classmate suggested the same (feedback #2 in [feedback.md](feedback.md)). I built a `borders` table from GeoNames (`db/get_borders.py`), joined it in the database, and added Country and Compare with choices to the app.
 
 Checking it caught three problems:
 - **A missing border.** GeoNames omits the Botswana–Zambia border at Kazungula (about 150 m long, with a bridge since 2021). I added it by hand, with a comment in the script; the table went from 262 to 264 rows.
@@ -115,5 +128,4 @@ Checking it caught three problems:
 
 Six island countries (Cabo Verde, Comoros, Madagascar, Mauritius, São Tomé and Príncipe, Seychelles) have no African land neighbours; the app says so and shows the subregion instead.
 
-**Next:** comparing one subregion with another (also suggested by a classmate), using the same population-weighted rates.
-
+**Next:** comparing one subregion with another, using the same population-weighted rates, and a map of the selected countries (suggested by a tester who did not know the region).
