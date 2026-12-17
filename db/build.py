@@ -25,6 +25,17 @@ def create_tables(connection):
     )
     connection.execute(
         """
+        CREATE TABLE borders (
+            country_code VARCHAR,
+            neighbour_code VARCHAR,
+            PRIMARY KEY (country_code, neighbour_code),
+            FOREIGN KEY (country_code) REFERENCES countries (country_code),
+            FOREIGN KEY (neighbour_code) REFERENCES countries (country_code)
+        )
+        """
+    )
+    connection.execute(
+        """
         CREATE TABLE indicators (
             indicator_code VARCHAR PRIMARY KEY,
             short_name VARCHAR,
@@ -55,6 +66,14 @@ def load_tables(connection):
         FROM read_parquet(?)
         """,
         [str(DATA_DIR / "countries.parquet")],
+    )
+    connection.execute(
+        """
+        INSERT INTO borders
+        SELECT country_code, neighbour_code
+        FROM read_parquet(?)
+        """,
+        [str(DATA_DIR / "borders.parquet")],
     )
     connection.execute(
         """
@@ -118,6 +137,19 @@ def check_join_row_count(connection, observation_count):
         )
 
 
+def check_botswana_electricity(connection):
+    rows = connection.execute(
+        """
+        SELECT b.neighbour_code, a.value
+        FROM borders AS b JOIN observations AS a ON b.neighbour_code = a.country_code
+        WHERE b.country_code = 'BWA' AND a.indicator_code = 'EG.ELC.ACCS.ZS' AND a.year = 2024
+        """
+    ).fetchall()
+    print(f"Botswana and neighbours, electricity 2024: {len(rows)} rows")
+    for row in rows:
+        print(f"{row[0]}: {row[1]}")
+
+
 def main():
     remove_old_database()
     connection = duckdb.connect(str(DATABASE_PATH))
@@ -128,10 +160,13 @@ def main():
         countries_count = count_table_rows(connection, "countries")
         indicators_count = count_table_rows(connection, "indicators")
         observations_count = count_table_rows(connection, "observations")
+        borders_count = count_table_rows(connection, "borders")
         print(f"countries: {countries_count} rows")
         print(f"indicators: {indicators_count} rows")
         print(f"observations: {observations_count} rows")
+        print(f"borders: {borders_count} rows")
         check_join_row_count(connection, observations_count)
+        check_botswana_electricity(connection)
     finally:
         connection.close()
 
