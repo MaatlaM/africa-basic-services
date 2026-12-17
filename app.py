@@ -2,7 +2,11 @@ import marimo
 
 
 __generated_with = "0.25.1"
-app = marimo.App()
+app = marimo.App(
+    width="full",
+    app_title="Basic Services in Africa",
+    css_file="custom.css",
+)
 
 
 @app.cell
@@ -92,24 +96,68 @@ def _():
 
 @app.cell
 def _(mo):
+    # kind="warn" is the closest built-in amber-style button; mo.ui.run_button has
+    # no custom-color option, and .style() only wraps it in a div, not its own fill
     question = mo.ui.text(
         placeholder="How does Kenya compare on water?",
-        label="Your question",
         full_width=True,
     )
-    ask_button = mo.ui.run_button(label="Ask")
+    ask_button = mo.ui.run_button(label="Ask", kind="warn")
 
-    mo.vstack(
+    banner_title = mo.Html(
+        '<h1 style="color:white; font-size:2.2rem; font-weight:700; margin:0">'
+        "Basic Services in Africa</h1>"
+    )
+    banner_links = mo.vstack(
         [
-            mo.md(
-                "# Basic Services in Africa\n\n"
-                "Millions of people in Africa still live without electricity, safe drinking water or basic sanitation. "
-                "This tool helps development and infrastructure analysts see where those gaps are largest, how many people "
-                "they affect, and whether they are closing, using World Bank data for 54 African countries from 2010 to 2024.\n\n"
-                "**How to use it:** type a question and click **Ask**, or choose a subregion, a service and a start year "
-                "from the lists below. Each answer shows the latest year in a table and the trend in a chart."
+            mo.md("World Bank Data \u00b7 2010\u20132024").style(
+                {"color": "#D6D2DE", "font-size": "0.85rem"}
             ),
-            mo.md("## Ask in Your Own Words"),
+            mo.Html(
+                '<a href="https://github.com/MaatlaM/africa-basic-services" '
+                'style="color:white;">GitHub Repository</a>'
+            ),
+        ],
+        align="end",
+        gap=0.25,
+    )
+
+    header_band = mo.hstack(
+        [banner_title, banner_links],
+        justify="space-between",
+        align="center",
+        wrap=True,
+    ).style(
+        {
+            "background": "#231F2E",
+            "color": "white",
+            "border-radius": "12px",
+            "padding": "24px 28px",
+        }
+    )
+
+    intro = mo.md(
+        "Millions of people in Africa still live without electricity, safe drinking water or basic sanitation. "
+        "This tool helps development and infrastructure analysts see where those gaps are largest, how many people "
+        "they affect, and whether they are closing, using World Bank data for 54 African countries from 2010 to 2024."
+    ).style({"margin-left": "28px", "margin-right": "28px", "margin-top": "24px"})
+
+    how_to_use = mo.md(
+        "### How to Use\n\n"
+        "Type a question and click **Ask**, or choose a subregion, a service and a start year "
+        "from the lists below. Each answer shows the latest year in a table and the trend in a chart."
+    ).style(
+        {
+            "margin-left": "28px",
+            "margin-right": "28px",
+            "margin-top": "16px",
+            "margin-bottom": "16px",
+        }
+    )
+
+    ask_panel = mo.vstack(
+        [
+            mo.md("### Ask in Your Own Words"),
             mo.hstack(
                 [question, ask_button],
                 widths=[8, 1],
@@ -117,7 +165,16 @@ def _(mo):
                 wrap=True,
             ),
         ]
+    ).style(
+        {
+            "background": "#F5F3F8",
+            "border": "1px solid #E2DEEA",
+            "border-radius": "12px",
+            "padding": "20px",
+        }
     )
+
+    mo.vstack([header_band, intro, how_to_use, ask_panel])
     return ask_button, question
 
 
@@ -315,7 +372,9 @@ def _(alt, latest_by_country, mo):
             contents.append(controls)
         contents.extend(
             [
-                mo.md("### Latest Year"),
+                mo.md("## Latest Year").style(
+                    {"margin-top": "36px", "margin-bottom": "12px"}
+                ),
             ]
         )
         if country_summary is not None:
@@ -323,7 +382,9 @@ def _(alt, latest_by_country, mo):
         contents.extend(
             [
                 mo.ui.table(table_rows, selection=None),
-                mo.md("### Access Over Time"),
+                mo.md("## Access Over Time").style(
+                    {"margin-top": "36px", "margin-bottom": "12px"}
+                ),
                 chart,
                 source_line,
             ]
@@ -349,76 +410,90 @@ def _(
     instructions,
     mo,
 ):
+    import anthropic
+
     mo.stop(not ask_button.value)
 
-    with mo.status.spinner(title="Reading your question…"):
-        values, model_reply = ask_for_values(question.value, instructions)
-    problems = check_values(values, subregions, indicator_labels, country_names)
+    # anthropic.APIError covers both network failures and API error responses
+    ai_unavailable = False
+    try:
+        with mo.status.spinner(title="Reading your question…"):
+            values, model_reply = ask_for_values(question.value, instructions)
+    except anthropic.APIError:
+        ai_unavailable = True
 
-    if problems:
-        ai_view = mo.md(
-            "I could not match that to an African country or subregion and one "
-            "of these services: electricity, basic drinking water, basic "
-            "sanitation, internet, clean cooking fuels. Try, for example: "
-            "'How is Kenya doing on electricity since 2015?'"
+    if ai_unavailable:
+        ai_view = mo.callout(
+            "The AI step is unavailable right now. Use the lists below instead.",
+            kind="warn",
         )
     else:
-        country = values["country"]
-        selected_subregion = values["subregion"]
-        if country is not None:
-            country_row = connection.execute(
-                "SELECT subregion FROM countries WHERE name = ?",
-                [country],
-            ).fetchone()
-            if country_row is None or country_row[0] is None:
+        problems = check_values(values, subregions, indicator_labels, country_names)
+
+        if problems:
+            ai_view = mo.md(
+                "I could not match that to an African country or subregion and one "
+                "of these services: electricity, basic drinking water, basic "
+                "sanitation, internet, clean cooking fuels. Try, for example: "
+                "'How is Kenya doing on electricity since 2015?'"
+            )
+        else:
+            country = values["country"]
+            selected_subregion = values["subregion"]
+            if country is not None:
+                country_row = connection.execute(
+                    "SELECT subregion FROM countries WHERE name = ?",
+                    [country],
+                ).fetchone()
+                if country_row is None or country_row[0] is None:
+                    raise ValueError(
+                        f"No subregion found for country {country!r}."
+                    )
+                selected_subregion = country_row[0]
+
+            _ai_indicator_code = None
+            for _ai_label, _ai_code in indicators:
+                if _ai_label == values["indicator"]:
+                    _ai_indicator_code = _ai_code
+                    break
+
+            if _ai_indicator_code is None:
                 raise ValueError(
-                    f"No subregion found for country {country!r}."
+                    f"No database code found for indicator {values['indicator']!r}."
                 )
-            selected_subregion = country_row[0]
 
-        _ai_indicator_code = None
-        for _ai_label, _ai_code in indicators:
-            if _ai_label == values["indicator"]:
-                _ai_indicator_code = _ai_code
-                break
-
-        if _ai_indicator_code is None:
-            raise ValueError(
-                f"No database code found for indicator {values['indicator']!r}."
+            _ai_rows = access_by_country(
+                selected_subregion,
+                _ai_indicator_code,
+                values["start_year"],
             )
+            read_as = (
+                f"Read as: {selected_subregion}; {values['indicator']}; "
+                f"from {values['start_year']}"
+            )
+            if country is not None:
+                read_as += f"; country {country}"
 
-        _ai_rows = access_by_country(
-            selected_subregion,
-            _ai_indicator_code,
-            values["start_year"],
-        )
-        read_as = (
-            f"Read as: {selected_subregion}; {values['indicator']}; "
-            f"from {values['start_year']}"
-        )
-        if country is not None:
-            read_as += f"; country {country}"
-
-        ai_contents = [mo.md(read_as)]
-        question_lower = question.value.lower()
-        if "neighbour" in question_lower or "neighbor" in question_lower:
+            ai_contents = [mo.md(read_as)]
+            question_lower = question.value.lower()
+            if "neighbour" in question_lower or "neighbor" in question_lower:
+                ai_contents.append(
+                    mo.md(
+                        "Neighbours are shown by UN M49 subregion, so bordering "
+                        "countries in other subregions are not included."
+                    )
+                )
             ai_contents.append(
-                mo.md(
-                    "Neighbours are shown by UN M49 subregion, so bordering "
-                    "countries in other subregions are not included."
+                render_access_results(
+                    _ai_rows,
+                    values["indicator"],
+                    country_name=country,
+                    country_subregion=selected_subregion,
                 )
             )
-        ai_contents.append(
-            render_access_results(
-                _ai_rows,
-                values["indicator"],
-                country_name=country,
-                country_subregion=selected_subregion,
+            ai_view = mo.vstack(
+                ai_contents
             )
-        )
-        ai_view = mo.vstack(
-            ai_contents
-        )
 
     ai_view
     return (ai_view,)
@@ -456,9 +531,16 @@ def _(mo, subregions, indicators):
     )
     controls = mo.vstack(
         [
-            mo.md("## Or Choose from the Lists"),
+            mo.md("### Or Choose from the Lists"),
             controls,
         ]
+    ).style(
+        {
+            "background": "#F5F3F8",
+            "border": "1px solid #E2DEEA",
+            "border-radius": "12px",
+            "padding": "20px",
+        }
     )
 
     return (

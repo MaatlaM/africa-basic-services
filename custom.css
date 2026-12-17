@@ -1,0 +1,12 @@
+/* Panel headings sit flush at the top so panel padding reads as equal top/bottom. */
+.markdown.prose :first-child {
+  margin-top: 0;
+}
+.markdown.prose :last-child {
+  margin-bottom: 0;
+}
+
+/* Tighten the gap between the "How to Use" subheading and the text below it. */
+.markdown.prose h3 {
+  margin-bottom: 0.25rem;
+}
