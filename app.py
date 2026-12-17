@@ -995,8 +995,9 @@ def _(ask_button, get_selection, mo, question):
         }
     )
 
-    mo.vstack([header_band, intro, how_to_use, ask_panel])
-    return
+    banner_intro = mo.vstack([header_band, intro, how_to_use, ask_panel])
+    banner_intro
+    return (banner_intro,)
 
 
 @app.cell
@@ -1204,6 +1205,84 @@ def _(
 @app.cell
 def _(chart):
     chart
+    return
+
+
+@app.cell
+def _(banner_intro, chart, mo, view):
+    mo.vstack(
+        [
+            mo.md(
+                "## About the Data\n\n"
+                "### Sources\n\n"
+                "- World Bank, World Development Indicators: access to electricity "
+                "(EG.ELC.ACCS.ZS), basic drinking water (SH.H2O.BASW.ZS), basic sanitation "
+                "(SH.STA.BASS.ZS), internet use (IT.NET.USER.ZS), clean cooking fuels "
+                "(EG.CFT.ACCS.ZS) and total population (SP.POP.TOTL). Downloaded through "
+                "the World Bank API on 14 December 2026.\n"
+                "- Subregions: United Nations Statistics Division, "
+                "[M49 standard](https://unstats.un.org/unsd/methodology/m49/).\n"
+                "- Typed questions are read by a DeepSeek model through OpenRouter, which "
+                "turns them into the list choices. It does not produce any of the numbers; "
+                "every number comes from the World Bank data."
+            ),
+            mo.accordion(
+                {
+                    "How the Numbers Are Calculated": mo.md(
+                        "- People without access = (100 − access rate) ÷ 100 × population, "
+                        "for the same country and year. It is an estimate.\n"
+                        "- Overall access rate = total people with access ÷ total population "
+                        "of the countries shown, so larger countries count for more. It is "
+                        "not a simple average of country rates.\n"
+                        "- Spread between countries = highest minus lowest country rate in "
+                        "the latest year.\n"
+                        "- Fastest improver = the largest rise in percentage points from the "
+                        "start year to the latest year.\n"
+                        "- Rank: 1 = highest access among the countries shown in the latest "
+                        "year."
+                    ),
+                    "Limitations": mo.md(
+                        '- Water and sanitation figures are "basic" service, a lower bar than '
+                        'the "safely managed" level used in the UN Sustainable Development '
+                        "Goals.\n"
+                        "- Clean cooking figures are published rounded to whole numbers, so "
+                        "small changes may not show.\n"
+                        "- Some countries have missing years, and some series stop early. "
+                        "Missing years are skipped.\n"
+                        "- World Bank figures are estimates and are revised over time; people "
+                        "without access combines two estimates (access rate and population).\n"
+                        '- The AI step can misread a question. The "Read as" line shows what '
+                        "it understood, and the lists can be used to correct it.\n"
+                        '- Country names are shown as the World Bank publishes them, for '
+                        'example Egypt appears as "Egypt, Arab Rep.".'
+                    ),
+                }
+            ),
+        ]
+    )
+    return
+
+
+@app.cell
+def _(banner_intro, chart, mo, view):
+    mo.vstack(
+        [
+            mo.Html(
+                '<footer style="background:#231F2E; color:white; border-radius:12px; '
+                'padding:20px 28px; width:100%; box-sizing:border-box;">'
+                '<div style="font-weight:700;">Basic Services in Africa · Maatla Mothelesi</div>'
+                "<div>Final Project, OIM 7510 Programming for Business Analytics · MBA "
+                "Program, Babson College</div>"
+                "<div>Independent student project. Not affiliated with the World Bank or the "
+                "United Nations.</div>"
+                '<div><a href="https://github.com/MaatlaM/africa-basic-services" '
+                'style="color:white; text-decoration:underline;">GitHub Repository</a> · '
+                '<a href="https://data.worldbank.org" '
+                'style="color:white; text-decoration:underline;">World Bank Data</a></div>'
+                "</footer>"
+            )
+        ]
+    )
     return
 
 
