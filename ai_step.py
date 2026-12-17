@@ -30,6 +30,9 @@ def make_instructions(subregions, indicator_labels, country_names):
         "Read the user's question. Reply with JSON only, with exactly four keys: "
         '"country", one of these country names or null: '
         + ", ".join(country_names)
+        + '. If the user names a country, "country" must be that exact name, '
+        "including when the question asks about its neighbours. Do not set it "
+        "to null just because the user also names a subregion or comparison group."
         + '; "subregion", one of these subregions or null: '
         + ", ".join(subregions)
         + '; "indicator", one of these indicator labels: '

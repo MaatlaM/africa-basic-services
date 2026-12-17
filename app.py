@@ -101,7 +101,10 @@ def _(mo):
             "subregion": "Southern Africa",
             "indicator": "Electricity",
             "start_year": 2015,
-            "focus_country": None,
+            "country": "(none)",
+            "compare_with": "Subregion",
+            "comparison_note": None,
+            "read_as": None,
         }
     )
 
@@ -123,58 +126,7 @@ def _(mo):
 
 @app.cell
 def _(connection):
-    def access_by_country(subregion, indicator_code, start_year):
-        before_row = connection.execute(
-            """
-            SELECT COUNT(*)
-            FROM observations AS a
-            JOIN countries AS c ON a.country_code = c.country_code
-            WHERE c.subregion = ?
-              AND a.indicator_code = ?
-              AND a.year >= ?
-            """,
-            [subregion, indicator_code, start_year],
-        ).fetchone()
-        before_count = before_row[0]
-
-        result = connection.execute(
-            """
-            SELECT
-                c.name AS country_name,
-                a.year AS year,
-                a.value AS access_rate,
-                p.value AS population,
-                (100 - a.value) / 100.0 * p.value AS people_without_access
-            FROM observations AS a
-            JOIN countries AS c ON a.country_code = c.country_code
-            JOIN observations AS p
-              ON a.country_code = p.country_code
-             AND a.year = p.year
-            WHERE c.subregion = ?
-              AND a.indicator_code = ?
-              AND p.indicator_code = 'SP.POP.TOTL'
-              AND a.year >= ?
-            ORDER BY c.name, a.year
-            """,
-            [subregion, indicator_code, start_year],
-        ).fetchall()
-
-        rows = []
-        for row in result:
-            rows.append(
-                {
-                    "country_name": row[0],
-                    "year": row[1],
-                    "access_rate": row[2],
-                    "population": row[3],
-                    "people_without_access": row[4],
-                }
-            )
-
-        after_count = len(rows)
-        print("Before population join:", before_count)
-        print("After population join:", after_count)
-
+    def summarize_rows(rows):
         summary = None
         if rows:
             latest = {}
@@ -261,9 +213,119 @@ def _(connection):
                 "latest_year": latest_year,
             }
 
-        return {"rows": rows, "summary": summary}
+        return summary
 
-    return (access_by_country,)
+    def access_by_country(subregion, indicator_code, start_year):
+        before_row = connection.execute(
+            """
+            SELECT COUNT(*)
+            FROM observations AS a
+            JOIN countries AS c ON a.country_code = c.country_code
+            WHERE c.subregion = ?
+              AND a.indicator_code = ?
+              AND a.year >= ?
+            """,
+            [subregion, indicator_code, start_year],
+        ).fetchone()
+        before_count = before_row[0]
+
+        result = connection.execute(
+            """
+            SELECT
+                c.name AS country_name,
+                a.year AS year,
+                a.value AS access_rate,
+                p.value AS population,
+                (100 - a.value) / 100.0 * p.value AS people_without_access
+            FROM observations AS a
+            JOIN countries AS c ON a.country_code = c.country_code
+            JOIN observations AS p
+              ON a.country_code = p.country_code
+             AND a.year = p.year
+            WHERE c.subregion = ?
+              AND a.indicator_code = ?
+              AND p.indicator_code = 'SP.POP.TOTL'
+              AND a.year >= ?
+            ORDER BY c.name, a.year
+            """,
+            [subregion, indicator_code, start_year],
+        ).fetchall()
+
+        rows = []
+        for row in result:
+            rows.append(
+                {
+                    "country_name": row[0],
+                    "year": row[1],
+                    "access_rate": row[2],
+                    "population": row[3],
+                    "people_without_access": row[4],
+                }
+            )
+
+        after_count = len(rows)
+        print("Before population join:", before_count)
+        print("After population join:", after_count)
+
+        return {"rows": rows, "summary": summarize_rows(rows)}
+
+    def access_by_neighbours(country_code, indicator_code, start_year):
+        before_row = connection.execute(
+            """
+            SELECT COUNT(*)
+            FROM borders AS b
+            JOIN observations AS a ON b.neighbour_code = a.country_code
+            JOIN countries AS c ON a.country_code = c.country_code
+            WHERE b.country_code = ?
+              AND a.indicator_code = ?
+              AND a.year >= ?
+            """,
+            [country_code, indicator_code, start_year],
+        ).fetchone()
+        before_count = before_row[0]
+
+        result = connection.execute(
+            """
+            SELECT
+                c.name AS country_name,
+                a.year AS year,
+                a.value AS access_rate,
+                p.value AS population,
+                (100 - a.value) / 100.0 * p.value AS people_without_access
+            FROM borders AS b
+            JOIN observations AS a ON b.neighbour_code = a.country_code
+            JOIN countries AS c ON a.country_code = c.country_code
+            JOIN observations AS p
+              ON a.country_code = p.country_code
+             AND a.year = p.year
+            WHERE b.country_code = ?
+              AND a.indicator_code = ?
+              AND p.indicator_code = 'SP.POP.TOTL'
+              AND a.year >= ?
+            ORDER BY c.name, a.year
+            """,
+            [country_code, indicator_code, start_year],
+        ).fetchall()
+
+        rows = []
+        for row in result:
+            rows.append(
+                {
+                    "country_name": row[0],
+                    "year": row[1],
+                    "access_rate": row[2],
+                    "population": row[3],
+                    "people_without_access": row[4],
+                }
+            )
+
+        after_count = len(rows)
+        print("Before population join:", before_count)
+        print("After population join:", after_count)
+
+        return {"rows": rows, "summary": summarize_rows(rows)}
+
+    return access_by_country, access_by_neighbours
 
 
 @app.cell
@@ -301,7 +363,7 @@ def _(alt, latest_by_country, mo):
         start_year,
         controls=None,
         country_name=None,
-        country_subregion=None,
+        group_label=None,
         group_summary=None,
     ):
         from html import escape
@@ -403,12 +465,12 @@ def _(alt, latest_by_country, mo):
         glance_rows = []
         if group_summary is not None:
             latest_year = int(group_summary["latest_year"])
-            group_label = (
-                f"{country_subregion} · {indicator_short_name} · Latest Year "
+            group_heading = (
+                f"{group_label} · {indicator_short_name} · Latest Year "
                 f"{latest_year}"
             )
             glance_rows.append(
-                mo.md(group_label).style(
+                mo.md(group_heading).style(
                     {
                         "color": "#6B6878",
                         "font-size": "0.78rem",
@@ -550,7 +612,7 @@ def _(alt, latest_by_country, mo):
                 )
                 country_cards.append(
                     make_card(
-                        f"Rank in {country_subregion}",
+                        f"Rank in {group_label}",
                         f"{country_rank} of {len(latest_rows)}",
                         "1 = highest access",
                         "country-glance-card",
@@ -569,7 +631,7 @@ def _(alt, latest_by_country, mo):
                 )
                 country_cards.append(
                     make_card(
-                        f"Vs {country_subregion}",
+                        f"Vs {group_label}",
                         vs_group_text,
                         "compared with weighted group rate",
                         "country-glance-card",
@@ -966,21 +1028,16 @@ def _(ask_button, get_selection, mo, question):
         ),
     ]
     _selection = get_selection()
-    read_as = (
-        f"Read as: {_selection['subregion']}; {_selection['indicator']}; "
-        f"from {_selection['start_year']}"
-    )
-    if _selection["focus_country"] is not None:
-        read_as += f"; country {_selection['focus_country']}"
-    ask_panel_contents.append(
-        mo.md(read_as).style(
-            {
-                "color": "#6B6878",
-                "font-size": "0.78rem",
-                "margin-top": "6px",
-            }
+    if _selection["read_as"] is not None:
+        ask_panel_contents.append(
+            mo.md(_selection["read_as"]).style(
+                {
+                    "color": "#6B6878",
+                    "font-size": "0.78rem",
+                    "margin-top": "6px",
+                }
+            )
         )
-    )
 
     ask_panel = mo.vstack(ask_panel_contents).style(
         {
@@ -1001,6 +1058,7 @@ def _(
     ask_button,
     connection,
     country_names,
+    get_selection,
     indicator_labels,
     question,
     set_selection,
@@ -1014,6 +1072,10 @@ def _(
 
     ai_view = None
     if ask_button.value:
+        _selection = get_selection()
+        _selection["read_as"] = None
+        set_selection(_selection)
+
         # anthropic.APIError covers both network failures and API error responses
         ai_unavailable = False
         try:
@@ -1039,37 +1101,71 @@ def _(
                 )
             else:
                 country = values["country"]
-                selected_subregion = values["subregion"]
+                _selected_subregion = values["subregion"]
                 if country is not None:
-                    country_row = connection.execute(
-                        "SELECT subregion FROM countries WHERE name = ?",
+                    _country_row = connection.execute(
+                        """
+                        SELECT subregion, country_code
+                        FROM countries
+                        WHERE name = ?
+                        """,
                         [country],
                     ).fetchone()
-                    if country_row is None or country_row[0] is None:
+                    if _country_row is None or _country_row[0] is None:
                         raise ValueError(
                             f"No subregion found for country {country!r}."
                         )
-                    selected_subregion = country_row[0]
+                    _selected_subregion = _country_row[0]
 
-                set_selection(
-                    {
-                        "subregion": selected_subregion,
-                        "indicator": values["indicator"],
-                        "start_year": values["start_year"],
-                        "focus_country": country,
-                    }
-                )
-                ai_contents = []
+                _selected_country = country
+                if _selected_country is None:
+                    _selected_country = "(none)"
+                _selected_compare_with = "Subregion"
+                selected_comparison_note = None
                 question_lower = question.value.lower()
                 if "neighbour" in question_lower or "neighbor" in question_lower:
-                    ai_contents.append(
-                        mo.md(
-                            "Neighbours are shown by UN M49 subregion, so bordering "
-                            "countries in other subregions are not included."
+                    _selected_compare_with = "Neighbours"
+                    if country is None:
+                        selected_comparison_note = (
+                            "Choose a country to compare with its neighbours."
                         )
-                    )
-                if ai_contents:
-                    ai_view = mo.vstack(ai_contents)
+                    else:
+                        _neighbour_row = connection.execute(
+                            """
+                            SELECT COUNT(*)
+                            FROM borders AS b
+                            JOIN countries AS c
+                              ON b.neighbour_code = c.country_code
+                            WHERE b.country_code = ?
+                              AND b.neighbour_code <> b.country_code
+                            """,
+                            [_country_row[1]],
+                        ).fetchone()
+                        if _neighbour_row[0] == 0:
+                            _selected_compare_with = "Subregion"
+                            selected_comparison_note = (
+                                f"{country} has no African land neighbours, "
+                                "so its subregion is shown."
+                            )
+                selected_read_as = (
+                    f"Read as: {_selected_subregion}; {values['indicator']}; "
+                    f"from {values['start_year']}"
+                )
+                if country is not None:
+                    selected_read_as += f"; country {country}"
+                if _selected_compare_with == "Neighbours":
+                    selected_read_as += "; compared with Neighbours"
+                set_selection(
+                    {
+                        "subregion": _selected_subregion,
+                        "indicator": values["indicator"],
+                        "start_year": values["start_year"],
+                        "country": _selected_country,
+                        "compare_with": _selected_compare_with,
+                        "comparison_note": selected_comparison_note,
+                        "read_as": selected_read_as,
+                    }
+                )
 
     ai_output = None
     if ask_button.value:
@@ -1079,15 +1175,40 @@ def _(
 
 
 @app.cell
-def _(get_selection, indicator_labels, mo, set_selection, subregions):
+def _(connection, get_selection, indicator_labels, mo, set_selection, subregions):
+    def country_has_neighbours(country_name):
+        country_row = connection.execute(
+            "SELECT country_code FROM countries WHERE name = ?",
+            [country_name],
+        ).fetchone()
+        if country_row is None:
+            raise ValueError(f"No country code found for {country_name!r}.")
+        neighbour_row = connection.execute(
+            """
+            SELECT COUNT(*)
+            FROM borders AS b
+            JOIN countries AS c ON b.neighbour_code = c.country_code
+            WHERE b.country_code = ?
+              AND b.neighbour_code <> b.country_code
+            """,
+            [country_row[0]],
+        ).fetchone()
+        return neighbour_row[0] > 0
+
     def update_subregion(value):
         _selection = get_selection()
+        comparison_note = None
+        if _selection["compare_with"] == "Neighbours":
+            comparison_note = "Choose a country to compare with its neighbours."
         set_selection(
             {
                 "subregion": value,
                 "indicator": _selection["indicator"],
                 "start_year": _selection["start_year"],
-                "focus_country": None,
+                "country": "(none)",
+                "compare_with": _selection["compare_with"],
+                "comparison_note": comparison_note,
+                "read_as": None,
             }
         )
 
@@ -1098,7 +1219,10 @@ def _(get_selection, indicator_labels, mo, set_selection, subregions):
                 "subregion": _selection["subregion"],
                 "indicator": value,
                 "start_year": _selection["start_year"],
-                "focus_country": None,
+                "country": _selection["country"],
+                "compare_with": _selection["compare_with"],
+                "comparison_note": _selection["comparison_note"],
+                "read_as": None,
             }
         )
 
@@ -1109,7 +1233,63 @@ def _(get_selection, indicator_labels, mo, set_selection, subregions):
                 "subregion": _selection["subregion"],
                 "indicator": _selection["indicator"],
                 "start_year": value,
-                "focus_country": None,
+                "country": _selection["country"],
+                "compare_with": _selection["compare_with"],
+                "comparison_note": _selection["comparison_note"],
+                "read_as": None,
+            }
+        )
+
+    def update_country(value):
+        _selection = get_selection()
+        compare_with = _selection["compare_with"]
+        comparison_note = None
+        if compare_with == "Neighbours":
+            if value == "(none)":
+                comparison_note = (
+                    "Choose a country to compare with its neighbours."
+                )
+            elif not country_has_neighbours(value):
+                compare_with = "Subregion"
+                comparison_note = (
+                    f"{value} has no African land neighbours, "
+                    "so its subregion is shown."
+                )
+        set_selection(
+            {
+                "subregion": _selection["subregion"],
+                "indicator": _selection["indicator"],
+                "start_year": _selection["start_year"],
+                "country": value,
+                "compare_with": compare_with,
+                "comparison_note": comparison_note,
+                "read_as": None,
+            }
+        )
+
+    def update_compare_with(value):
+        _selection = get_selection()
+        comparison_note = None
+        if value == "Neighbours":
+            if _selection["country"] == "(none)":
+                comparison_note = (
+                    "Choose a country to compare with its neighbours."
+                )
+            elif not country_has_neighbours(_selection["country"]):
+                value = "Subregion"
+                comparison_note = (
+                    f"{_selection['country']} has no African land neighbours, "
+                    "so its subregion is shown."
+                )
+        set_selection(
+            {
+                "subregion": _selection["subregion"],
+                "indicator": _selection["indicator"],
+                "start_year": _selection["start_year"],
+                "country": _selection["country"],
+                "compare_with": value,
+                "comparison_note": comparison_note,
+                "read_as": None,
             }
         )
 
@@ -1135,17 +1315,57 @@ def _(get_selection, indicator_labels, mo, set_selection, subregions):
         on_change=update_start_year,
     )
 
+    _country_rows = connection.execute(
+        "SELECT name FROM countries WHERE subregion = ? ORDER BY name",
+        [_selection["subregion"]],
+    ).fetchall()
+    country_options = ["(none)"]
+    for _row in _country_rows:
+        country_options.append(_row[0])
+
+    country_dropdown = mo.ui.dropdown(
+        options=country_options,
+        value=_selection["country"],
+        label="Country",
+        on_change=update_country,
+    )
+
+    compare_dropdown = mo.ui.dropdown(
+        options=["Subregion", "Neighbours"],
+        value=_selection["compare_with"],
+        label="Compare with",
+        on_change=update_compare_with,
+    )
+
     controls = mo.hstack(
-        [subregion_dropdown, indicator_dropdown, start_year_dropdown],
+        [
+            subregion_dropdown,
+            indicator_dropdown,
+            start_year_dropdown,
+            country_dropdown,
+            compare_dropdown,
+        ],
         justify="start",
         gap=1,
         wrap=True,
     )
+
+    controls_contents = [
+        mo.md("### Or Choose from the Lists"),
+        controls,
+    ]
+    if _selection["comparison_note"] is not None:
+        controls_contents.append(
+            mo.md(_selection["comparison_note"]).style(
+                {
+                    "color": "#6B6878",
+                    "font-size": "0.85rem",
+                    "margin-top": "0px",
+                }
+            )
+        )
     controls = mo.vstack(
-        [
-            mo.md("### Or Choose from the Lists"),
-            controls,
-        ]
+        controls_contents
     ).style(
         {
             "background": "#F5F3F8",
@@ -1156,41 +1376,84 @@ def _(get_selection, indicator_labels, mo, set_selection, subregions):
         }
     )
 
-    return (controls,)
+    return (
+        controls,
+        subregion_dropdown,
+        indicator_dropdown,
+        start_year_dropdown,
+        country_dropdown,
+        compare_dropdown,
+    )
 
 
 @app.cell
 def _(
     controls,
-    get_selection,
     indicators,
     access_by_country,
+    access_by_neighbours,
+    connection,
     render_access_results,
+    subregion_dropdown,
+    indicator_dropdown,
+    start_year_dropdown,
+    country_dropdown,
+    compare_dropdown,
 ):
-    _selection = get_selection()
+    _selected_subregion = subregion_dropdown.value
+    _selected_indicator = indicator_dropdown.value
+    _selected_start_year = start_year_dropdown.value
+    _selected_country = country_dropdown.value
+    _selected_compare_with = compare_dropdown.value
+
+    _use_neighbours = False
+    _group_label = _selected_subregion
+    if _selected_compare_with == "Neighbours" and _selected_country != "(none)":
+        _use_neighbours = True
+        _group_label = _selected_country + " and Neighbours"
+
     indicator_code = None
     for _indicator_label, _indicator_code in indicators:
-        if _indicator_label == _selection["indicator"]:
+        if _indicator_label == _selected_indicator:
             indicator_code = _indicator_code
 
     if indicator_code is None:
         raise ValueError(
-            f"No database code found for indicator {_selection['indicator']!r}."
+            f"No database code found for indicator {_selected_indicator!r}."
         )
 
-    access_results = access_by_country(
-        _selection["subregion"],
-        indicator_code,
-        _selection["start_year"],
-    )
+    if _use_neighbours:
+        _country_row = connection.execute(
+            "SELECT country_code FROM countries WHERE name = ?",
+            [_selected_country],
+        ).fetchone()
+        if _country_row is None:
+            raise ValueError(
+                f"No country code found for {_selected_country!r}."
+            )
+        access_results = access_by_neighbours(
+            _country_row[0],
+            indicator_code,
+            _selected_start_year,
+        )
+    else:
+        access_results = access_by_country(
+            _selected_subregion,
+            indicator_code,
+            _selected_start_year,
+        )
+
+    focus_country = _selected_country
+    if focus_country == "(none)":
+        focus_country = None
 
     view, chart = render_access_results(
         access_results["rows"],
-        _selection["indicator"],
-        _selection["start_year"],
+        _selected_indicator,
+        _selected_start_year,
         controls,
-        country_name=_selection["focus_country"],
-        country_subregion=_selection["subregion"],
+        country_name=focus_country,
+        group_label=_group_label,
         group_summary=access_results["summary"],
     )
 

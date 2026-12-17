@@ -90,6 +90,20 @@ TEST_SENTENCES = [
         "country",
         "Zambia",
     ),
+    (
+        "Compare Madagascar and its neighbours on sanitation",
+        "Basic sanitation",
+        2015,
+        "country",
+        "Madagascar",
+    ),
+    (
+        "How does Rwanda compare with its neighbours on electricity?",
+        "Electricity",
+        2015,
+        "country",
+        "Rwanda",
+    ),
 ]
 
 
