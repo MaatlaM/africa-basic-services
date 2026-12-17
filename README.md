@@ -37,7 +37,7 @@ A model turns the user's question into query values: a country, a comparison gro
 
 **Walkthrough video:** Link to be provided on submission
 
-For development and infrastructure analysts: type a question in your own words, such as "How is Ghana doing on sanitation?", or choose a subregion, a service and a start year from the lists. The app shows key figures for the group and for any country you ask about, the latest year in a table, and the trend since your start year in a chart, using World Bank data for 54 African countries. The "Read as" line shows how your question was understood, and the lists can be used to change it.
+For development and infrastructure analysts: type a question in your own words, such as "How does Botswana compare with its neighbours on electricity?", or choose a subregion, a service, a start year and, optionally, a country from the lists. **Compare with** sets the group: the country's UN subregion, or the countries it shares a land border with. The app shows key figures for the group and for the chosen country, the latest year in a table, and the trend since the start year in a chart, using World Bank data for 54 African countries. The "Read as" line shows how a typed question was understood; the lists can be used to change it.
 
 **Run it locally:** `uv sync`, then `uv run python db/build.py`, then `uv run marimo run app.py`. The AI step needs an `OPENROUTER_API_KEY` in a `.env` file; without it, the lists still work.
 
@@ -78,15 +78,17 @@ For each country in the chosen subregion and each year from the start year, the 
 
 The user's choices go in as `?` parameters, never pasted into the SQL text. The app prints the row count before and after the population join (50 and 50 for Southern Africa from 2015), which shows the join neither dropped nor duplicated rows.
 
+**Second join: neighbours.** When **Compare with** is set to Neighbours, a second query starts from `borders` (one row per pair of African countries sharing a land border, plus each country paired with itself) and joins it to `observations` on `neighbour_code = country_code`, then to `countries` and to the population rows as above. For Botswana it returns Botswana, Namibia, South Africa, Zambia and Zimbabwe. The row count before and after the population join is 50 and 50 (5 countries × 10 years).
+
 ### The AI step
 
 [ai_step.py](https://github.com/MaatlaM/africa-basic-services/blob/main/ai_step.py) · [app.py, the Ask cell from line 999](https://github.com/MaatlaM/africa-basic-services/blob/main/app.py#L999)
 
-When the user clicks **Ask**, `ask_for_values` sends their sentence to a DeepSeek model through OpenRouter, with instructions listing the valid subregions, services and country names. The model returns JSON: country, subregion, service and start year. `check_values` then rejects anything not in those lists, so "Tell me about Europe" gets a message instead of a guess. Valid values fill in the dropdowns, and the same SQL query runs with them. The model never produces a number; every number comes from the database.
+When the user clicks **Ask**, `ask_for_values` sends their sentence to a DeepSeek model through OpenRouter, with instructions listing the valid subregions, services and country names. The model returns JSON: country, subregion, service, start year, and whether the user asked about neighbours. `check_values` then rejects anything not in those lists, so "Tell me about Europe" gets a message instead of a guess. Valid values fill in the dropdowns, and the same SQL query runs with them. The model never produces a number; every number comes from the database.
 
-**Why:** the people this is for don't know World Bank indicator codes or which UN subregion a country is in. The AI step maps "Ivory Coast" to Cote d'Ivoire, "water" to basic drinking water, and Zambia to Eastern Africa.
+**Why:** the people this is for don't know World Bank indicator codes or which UN subregion a country is in. The AI step maps "Ivory Coast" to Cote d'Ivoire and "water" to basic drinking water, and knows that Zambia is in Eastern Africa.
 
-**Tested:** 12 of 12 test sentences were read correctly (`ai_test.py`); off-topic questions are refused; with the network off, the app shows a warning and the lists keep working. Each question costs about $0.00025.
+**Tested:** 14 of 14 test sentences were read correctly (`ai_test.py`), including two neighbour questions (Rwanda, and Madagascar, which has no land neighbours); off-topic questions are refused; with the network off, the app shows a warning and the lists keep working. Each question costs about $0.0003.
 
 ## The verification question
 
@@ -104,5 +106,14 @@ When the user clicks **Ask**, `ask_for_values` sends their sentence to a DeepSee
 
 ## Going further
 
-_To be written._
+**Comparing a country with its real neighbours.** My plan compared a country with "a subregion or its neighbours", and a classmate suggested the same. I built a `borders` table from GeoNames (`db/get_borders.py`), joined it in the database, and added Country and Compare with choices to the app.
+
+Checking it caught three problems:
+- **A missing border.** GeoNames omits the Botswana–Zambia border at Kazungula (about 150 m long, with a bridge since 2021). I added it by hand, with a comment in the script; the table went from 262 to 264 rows.
+- **A report that faked its answer.** The agent's first fix for Kazungula never ran, because it looked up three-letter codes in a dictionary keyed by two-letter codes, and it printed "added" anyway. It had also written lines that inserted "Zambia" into the printed report regardless of the data. The row count (still 262) showed the fix hadn't worked. I had those lines removed and the report built from the saved rows.
+- **Duplicated rows.** The first neighbours query counted Botswana twice: `borders` already pairs each country with itself, and the agent also added Botswana's own rows. The row count printed 60 instead of 50. The cards looked right, because they keep one row per country, which hid the problem.
+
+Six island countries (Cabo Verde, Comoros, Madagascar, Mauritius, São Tomé and Príncipe, Seychelles) have no African land neighbours; the app says so and shows the subregion instead.
+
+**Next:** comparing one subregion with another (also suggested by a classmate), using the same population-weighted rates.
 
