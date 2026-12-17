@@ -104,6 +104,14 @@ TEST_SENTENCES = [
         "country",
         "Rwanda",
     ),
+    (
+        "Compare Southern Africa and East Africa regarding water",
+        "Basic drinking water",
+        2015,
+        "subregion",
+        "Southern Africa",
+        "Eastern Africa",
+    ),
 ]
 
 
@@ -179,7 +187,16 @@ def main():
     input_tokens = 0
     output_tokens = 0
     results = []
-    for sentence, expected_indicator, expected_year, selector, expected_place in TEST_SENTENCES:
+    for test in TEST_SENTENCES:
+        sentence = test[0]
+        expected_indicator = test[1]
+        expected_year = test[2]
+        selector = test[3]
+        expected_place = test[4]
+        expected_second_subregion = None
+        if len(test) > 5:
+            expected_second_subregion = test[5]
+
         values, model_reply = ask_for_values(sentence, instructions)
         input_tokens += (
             model_reply.usage.input_tokens
@@ -198,11 +215,14 @@ def main():
             and values.get("indicator") == expected_indicator
             and values.get("start_year") == expected_year
             and values.get(selector) == expected_place
+            and values.get("second_subregion") == expected_second_subregion
         )
         expected = (
             f"{expected_indicator}, {expected_year}, "
             f"{selector}: {expected_place}"
         )
+        if expected_second_subregion is not None:
+            expected += f", second_subregion: {expected_second_subregion}"
         results.append((sentence, expected, values, right))
 
     sentence_width = max(len(row[0]) for row in results)

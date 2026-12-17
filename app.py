@@ -122,6 +122,7 @@ def _(mo):
             "start_year": 2015,
             "country": "(none)",
             "compare_with": "Subregion",
+            "second_subregion": None,
             "comparison_note": None,
             "read_as": None,
         }
@@ -283,8 +284,8 @@ def _(connection):
             )
 
         after_count = len(rows)
-        print("Before population join:", before_count)
-        print("After population join:", after_count)
+        print(f"{subregion} before population join:", before_count)
+        print(f"{subregion} after population join:", after_count)
 
         return {"rows": rows, "summary": summarize_rows(rows)}
 
@@ -384,24 +385,171 @@ def _(alt, latest_by_country, mo):
         country_name=None,
         group_label=None,
         group_summary=None,
+        second_subregion=None,
+        second_subregion_rows=None,
     ):
         from html import escape
 
-        latest_rows = latest_by_country(rows)
+        comparison_mode = second_subregion is not None
+        if comparison_mode:
+            if second_subregion_rows is None:
+                raise ValueError(
+                    "Rows for the second subregion are required for comparison."
+                )
+
+            def aggregate_subregion_rows(subregion_name, source_rows):
+                totals_by_year = {}
+                latest_year_by_country = {}
+                for source_row in source_rows:
+                    year = source_row["year"]
+                    country = source_row["country_name"]
+                    if (
+                        country not in latest_year_by_country
+                        or year > latest_year_by_country[country]
+                    ):
+                        latest_year_by_country[country] = year
+                    if year not in totals_by_year:
+                        totals_by_year[year] = {
+                            "population": 0,
+                            "people_with_access": 0,
+                            "people_without_access": 0,
+                            "countries": [],
+                        }
+                    year_totals = totals_by_year[year]
+                    year_totals["population"] += source_row["population"]
+                    year_totals["people_with_access"] += (
+                        source_row["population"]
+                        * source_row["access_rate"]
+                        / 100.0
+                    )
+                    year_totals["people_without_access"] += (
+                        source_row["people_without_access"]
+                    )
+                    if country not in year_totals["countries"]:
+                        year_totals["countries"].append(country)
+
+                aggregates = {}
+                for year in totals_by_year:
+                    year_totals = totals_by_year[year]
+                    if year_totals["population"] == 0:
+                        raise ValueError(
+                            f"Population total is zero for {subregion_name} "
+                            f"in {year}."
+                        )
+                    aggregates[year] = {
+                        "country_name": subregion_name,
+                        "year": year,
+                        "access_rate": (
+                            year_totals["people_with_access"]
+                            / year_totals["population"]
+                            * 100.0
+                        ),
+                        "population": year_totals["population"],
+                        "people_without_access": (
+                            year_totals["people_without_access"]
+                        ),
+                        "countries": len(year_totals["countries"]),
+                    }
+                return aggregates, latest_year_by_country
+
+            first_subregion = group_label
+            first_aggregates, first_latest_year_by_country = (
+                aggregate_subregion_rows(first_subregion, rows)
+            )
+            second_aggregates, second_latest_year_by_country = (
+                aggregate_subregion_rows(
+                    second_subregion,
+                    second_subregion_rows,
+                )
+            )
+            latest_year = None
+            for year in first_aggregates:
+                if year in second_aggregates and (
+                    latest_year is None or year > latest_year
+                ):
+                    latest_year = year
+            if latest_year is None:
+                raise ValueError(
+                    "The two subregions have no years with data in common."
+                )
+
+            left_out_countries = []
+            total_countries_by_subregion = {
+                first_subregion: len(first_latest_year_by_country),
+                second_subregion: len(second_latest_year_by_country),
+            }
+            for country in first_latest_year_by_country:
+                country_latest_year = first_latest_year_by_country[country]
+                if country_latest_year < latest_year:
+                    left_out_countries.append(
+                        (country, country_latest_year)
+                    )
+            for country in second_latest_year_by_country:
+                country_latest_year = second_latest_year_by_country[country]
+                if country_latest_year < latest_year:
+                    left_out_countries.append(
+                        (country, country_latest_year)
+                    )
+            availability_note = None
+            if left_out_countries:
+                left_out_details = ""
+                for country, country_latest_year in left_out_countries:
+                    if left_out_details:
+                        left_out_details += ", "
+                    left_out_details += (
+                        f"{country} (latest figure {int(country_latest_year)})"
+                    )
+                availability_note = (
+                    f"Only countries with a {int(latest_year)} figure are "
+                    f"counted. Left out: {left_out_details}."
+                )
+
+            latest_rows = [
+                first_aggregates[latest_year],
+                second_aggregates[latest_year],
+            ]
+            rows = []
+            for year in first_aggregates:
+                rows.append(first_aggregates[year])
+            for year in second_aggregates:
+                rows.append(second_aggregates[year])
+        else:
+            latest_rows = latest_by_country(rows)
+            availability_note = None
 
         table_rows = []
-        for row in latest_rows:
-            table_rows.append(
-                {
-                    "Country": row["country_name"],
-                    "Year": str(int(row["year"])),
-                    "Access rate (%)": round(row["access_rate"], 1),
-                    "Population": f'{round(row["population"]):,}',
-                    "People without access (estimate)": (
-                        f'{round(row["people_without_access"]):,}'
-                    ),
-                }
-            )
+        if comparison_mode:
+            for row in latest_rows:
+                table_rows.append(
+                    {
+                        "Subregion": row["country_name"],
+                        "Year": str(int(row["year"])),
+                        "Countries": (
+                            f'{row["countries"]} of '
+                            f'{total_countries_by_subregion[row["country_name"]]}'
+                        ),
+                        "Overall access rate (%)": round(
+                            row["access_rate"], 1
+                        ),
+                        "Population": f'{round(row["population"]):,}',
+                        "People without access (estimate)": (
+                            f'{round(row["people_without_access"]):,}'
+                        ),
+                    }
+                )
+        else:
+            for row in latest_rows:
+                table_rows.append(
+                    {
+                        "Country": row["country_name"],
+                        "Year": str(int(row["year"])),
+                        "Access rate (%)": round(row["access_rate"], 1),
+                        "Population": f'{round(row["population"]):,}',
+                        "People without access (estimate)": (
+                            f'{round(row["people_without_access"]):,}'
+                        ),
+                    }
+                )
 
         def make_card(label, value, note, card_class, number_class=""):
             return (
@@ -418,7 +566,7 @@ def _(alt, latest_by_country, mo):
                 + "</div></div>"
             )
 
-        def card_grid(cards, card_count, title_labels):
+        def card_grid(cards, card_count, title_labels, extra_class=None):
             card_markup = ""
             for card_markup_item in cards:
                 card_markup += card_markup_item
@@ -428,6 +576,8 @@ def _(alt, latest_by_country, mo):
                     titles_need_two_lines = True
                     break
             grid_class = "glance-grid"
+            if extra_class is not None:
+                grid_class += " " + extra_class
             if titles_need_two_lines:
                 grid_class += " has-two-line-titles"
             return mo.Html(
@@ -492,12 +642,114 @@ def _(alt, latest_by_country, mo):
                 grid-template-columns: repeat(2, minmax(0, 1fr));
               }
             }
+            .glance-grid.five-card-grid {
+              grid-template-columns: repeat(5, minmax(0, 1fr));
+            }
             </style>
             """
         )
 
         glance_rows = []
-        if group_summary is not None:
+        if comparison_mode:
+            first_row = latest_rows[0]
+            second_row = latest_rows[1]
+            latest_year = int(first_row["year"])
+            group_heading = (
+                f"{first_row['country_name']} vs {second_row['country_name']} "
+                f"· {indicator_short_name} · Latest Year {latest_year}"
+            )
+            glance_rows.append(
+                mo.md(group_heading).style(
+                    {
+                        "color": "#6B6878",
+                        "font-size": "0.78rem",
+                    }
+                )
+            )
+
+            difference = first_row["access_rate"] - second_row["access_rate"]
+            if difference > 0:
+                difference_note = f"{first_row['country_name']} higher"
+            elif difference < 0:
+                difference_note = f"{second_row['country_name']} higher"
+            else:
+                difference_note = "Equal access rates"
+
+            comparison_cards = []
+            comparison_card_titles = []
+            first_rate_title = (
+                f"{first_row['country_name']} Overall Access Rate"
+            )
+            comparison_card_titles.append(first_rate_title)
+            comparison_cards.append(
+                make_card(
+                    first_rate_title,
+                    f'{round(first_row["access_rate"], 1):.1f}%',
+                    "weighted by population",
+                    "group-glance-card",
+                )
+            )
+            second_rate_title = (
+                f"{second_row['country_name']} Overall Access Rate"
+            )
+            comparison_card_titles.append(second_rate_title)
+            comparison_cards.append(
+                make_card(
+                    second_rate_title,
+                    f'{round(second_row["access_rate"], 1):.1f}%',
+                    "weighted by population",
+                    "group-glance-card",
+                )
+            )
+            comparison_card_titles.append("Gap Between Subregions")
+            comparison_cards.append(
+                make_card(
+                    "Gap Between Subregions",
+                    f"{difference:+.1f} points",
+                    difference_note,
+                    "group-glance-card",
+                )
+            )
+            first_people_title = (
+                f"{first_row['country_name']} People Without Access"
+            )
+            comparison_card_titles.append(first_people_title)
+            comparison_cards.append(
+                make_card(
+                    first_people_title,
+                    (
+                        f'{first_row["people_without_access"] / 1_000_000:.1f} '
+                        "million"
+                    ),
+                    "estimate",
+                    "group-glance-card",
+                )
+            )
+            second_people_title = (
+                f"{second_row['country_name']} People Without Access"
+            )
+            comparison_card_titles.append(second_people_title)
+            comparison_cards.append(
+                make_card(
+                    second_people_title,
+                    (
+                        f'{second_row["people_without_access"] / 1_000_000:.1f} '
+                        "million"
+                    ),
+                    "estimate",
+                    "group-glance-card",
+                )
+            )
+            glance_rows.append(glance_styles)
+            glance_rows.append(
+                card_grid(
+                    comparison_cards,
+                    len(comparison_cards),
+                    comparison_card_titles,
+                    "five-card-grid",
+                )
+            )
+        elif group_summary is not None:
             latest_year = int(group_summary["latest_year"])
             group_heading = (
                 f"{group_label} · {indicator_short_name} · Latest Year "
@@ -584,7 +836,7 @@ def _(alt, latest_by_country, mo):
                 )
             )
 
-        if country_name is not None:
+        if country_name is not None and not comparison_mode:
             country_result = None
             for row in latest_rows:
                 if row["country_name"] == country_name:
@@ -794,11 +1046,22 @@ def _(alt, latest_by_country, mo):
                 "Where the World Bank has no figure for a country in a year, "
                 "that year is skipped and the line joins the years either side."
             ),
-            (
+        ]
+        if comparison_mode:
+            chart_notes.append(
+                "Subregions in the legend are listed from highest to lowest "
+                "access in the latest year."
+            )
+            chart_notes.append(
+                "Each line is the population-weighted rate of the subregion's countries."
+            )
+            if availability_note is not None:
+                chart_notes.append(availability_note)
+        else:
+            chart_notes.append(
                 "Countries in the legend are listed from highest to lowest "
                 "access in the latest year."
-            ),
-        ]
+            )
         latest_chart_year = None
         for row in sorted_latest_rows:
             if latest_chart_year is None or row["year"] > latest_chart_year:
@@ -844,10 +1107,11 @@ def _(alt, latest_by_country, mo):
 
         focus_country_condition = None
         default_point_size = 30
-        if country_name is not None:
+        if country_name is not None and not comparison_mode:
             focus_country_condition = alt.datum.country == country_name
         else:
             default_point_size = 36
+        series_label = "Subregion" if comparison_mode else "Country"
 
         line_opacity = alt.value(1)
         line_width = alt.value(2)
@@ -885,7 +1149,7 @@ def _(alt, latest_by_country, mo):
                 ),
                 color=alt.Color(
                     "country:N",
-                    title="Country",
+                    title=series_label,
                     legend=alt.Legend(
                         orient="right",
                         symbolType="circle",
@@ -898,7 +1162,7 @@ def _(alt, latest_by_country, mo):
                 opacity=line_opacity,
                 size=line_width,
                 tooltip=[
-                    alt.Tooltip("country:N", title="Country"),
+                    alt.Tooltip("country:N", title=series_label),
                     alt.Tooltip("year:Q", title="Year", format="d"),
                     alt.Tooltip(
                         "access_rate:Q",
@@ -925,7 +1189,7 @@ def _(alt, latest_by_country, mo):
                 ),
                 color=alt.Color(
                     "country:N",
-                    title="Country",
+                    title=series_label,
                     scale=alt.Scale(
                         domain=country_sort,
                         range=chart_palette,
@@ -935,7 +1199,7 @@ def _(alt, latest_by_country, mo):
                 opacity=line_opacity,
                 size=point_size,
                 tooltip=[
-                    alt.Tooltip("country:N", title="Country"),
+                    alt.Tooltip("country:N", title=series_label),
                     alt.Tooltip("year:Q", title="Year", format="d"),
                     alt.Tooltip(
                         "access_rate:Q",
@@ -999,26 +1263,40 @@ def _(alt, latest_by_country, mo):
                 ),
             ]
         )
-        contents.extend(
-            [
-                mo.ui.table(
-                    table_rows,
-                    selection=None,
-                    show_search=False,
-                    show_column_summaries=False,
-                    show_data_types=False,
-                    show_download=False,
-                    text_justify_columns={
-                        "Year": "right",
-                        "Access rate (%)": "right",
-                        "Population": "right",
-                        "People without access (estimate)": "right",
-                    },
-                ),
-                mo.md("## Access Over Time").style(
-                    {"margin-top": "36px", "margin-bottom": "12px"}
-                ),
-            ]
+        table_justify_columns = {
+            "Year": "right",
+            "Population": "right",
+            "People without access (estimate)": "right",
+        }
+        if comparison_mode:
+            table_justify_columns["Countries"] = "right"
+            table_justify_columns["Overall access rate (%)"] = "right"
+        else:
+            table_justify_columns["Access rate (%)"] = "right"
+        contents.append(
+            mo.ui.table(
+                table_rows,
+                selection=None,
+                show_search=False,
+                show_column_summaries=False,
+                show_data_types=False,
+                show_download=False,
+                text_justify_columns=table_justify_columns,
+            )
+        )
+        if comparison_mode and availability_note is not None:
+            contents.append(
+                mo.md(availability_note).style(
+                    {
+                        "color": "#6B6878",
+                        "font-size": "0.78rem",
+                    }
+                )
+            )
+        contents.append(
+            mo.md("## Access Over Time").style(
+                {"margin-top": "36px", "margin-bottom": "12px"}
+            )
         )
         return mo.vstack(contents), chart
 
@@ -1173,6 +1451,9 @@ def _(
             else:
                 country = values["country"]
                 _selected_subregion = values["subregion"]
+                second_subregion = values.get("second_subregion")
+                if second_subregion is not None:
+                    country = None
                 if country is not None:
                     _country_row = connection.execute(
                         """
@@ -1194,7 +1475,9 @@ def _(
                 _selected_compare_with = "Subregion"
                 selected_comparison_note = None
                 question_lower = question.value.lower()
-                if "neighbour" in question_lower or "neighbor" in question_lower:
+                if second_subregion is not None:
+                    _selected_compare_with = "Another subregion"
+                elif "neighbour" in question_lower or "neighbor" in question_lower:
                     _selected_compare_with = "Neighbours"
                     if country is None:
                         selected_comparison_note = (
@@ -1229,6 +1512,8 @@ def _(
                     selected_read_as += f"; country {country}"
                 if _selected_compare_with == "Neighbours":
                     selected_read_as += "; compared with Neighbours"
+                elif second_subregion is not None:
+                    selected_read_as += f" vs {second_subregion}"
                 set_selection(
                     {
                         "subregion": _selected_subregion,
@@ -1236,6 +1521,7 @@ def _(
                         "start_year": values["start_year"],
                         "country": _selected_country,
                         "compare_with": _selected_compare_with,
+                        "second_subregion": second_subregion,
                         "comparison_note": selected_comparison_note,
                         "read_as": selected_read_as,
                     }
@@ -1282,6 +1568,13 @@ def _(
         comparison_note = None
         if _selection["compare_with"] == "Neighbours":
             comparison_note = "Choose a country to compare with its neighbours."
+        second_subregion = None
+        for candidate in subregions:
+            if candidate != value:
+                second_subregion = candidate
+                break
+        if second_subregion is None:
+            raise ValueError("A second subregion is not available.")
         set_selection(
             {
                 "subregion": value,
@@ -1289,6 +1582,7 @@ def _(
                 "start_year": _selection["start_year"],
                 "country": "(none)",
                 "compare_with": _selection["compare_with"],
+                "second_subregion": second_subregion,
                 "comparison_note": comparison_note,
                 "read_as": None,
             }
@@ -1303,6 +1597,7 @@ def _(
                 "start_year": _selection["start_year"],
                 "country": _selection["country"],
                 "compare_with": _selection["compare_with"],
+                "second_subregion": _selection["second_subregion"],
                 "comparison_note": _selection["comparison_note"],
                 "read_as": None,
             }
@@ -1317,6 +1612,7 @@ def _(
                 "start_year": value,
                 "country": _selection["country"],
                 "compare_with": _selection["compare_with"],
+                "second_subregion": _selection["second_subregion"],
                 "comparison_note": _selection["comparison_note"],
                 "read_as": None,
             }
@@ -1344,7 +1640,23 @@ def _(
                 "start_year": _selection["start_year"],
                 "country": value,
                 "compare_with": compare_with,
+                "second_subregion": _selection["second_subregion"],
                 "comparison_note": comparison_note,
+                "read_as": None,
+            }
+        )
+
+    def update_second_subregion(value):
+        _selection = get_selection()
+        set_selection(
+            {
+                "subregion": _selection["subregion"],
+                "indicator": _selection["indicator"],
+                "start_year": _selection["start_year"],
+                "country": _selection["country"],
+                "compare_with": _selection["compare_with"],
+                "second_subregion": value,
+                "comparison_note": _selection["comparison_note"],
                 "read_as": None,
             }
         )
@@ -1363,13 +1675,27 @@ def _(
                     f"{_selection['country']} has no African land neighbours, "
                     "so its subregion is shown."
                 )
+        second_subregion = _selection["second_subregion"]
+        if value == "Another subregion":
+            second_subregion = None
+            for candidate in subregions:
+                if candidate != _selection["subregion"]:
+                    second_subregion = candidate
+                    break
+            if second_subregion is None:
+                raise ValueError("A second subregion is not available.")
         set_selection(
             {
                 "subregion": _selection["subregion"],
                 "indicator": _selection["indicator"],
                 "start_year": _selection["start_year"],
-                "country": _selection["country"],
+                "country": (
+                    "(none)"
+                    if value == "Another subregion"
+                    else _selection["country"]
+                ),
                 "compare_with": value,
+                "second_subregion": second_subregion,
                 "comparison_note": comparison_note,
                 "read_as": None,
             }
@@ -1407,6 +1733,7 @@ def _(
         start_year_dropdown,
         update_country,
         update_compare_with,
+        update_second_subregion,
     )
 
 
@@ -1417,9 +1744,11 @@ def _(
     indicator_dropdown,
     mo,
     start_year_dropdown,
+    subregions,
     subregion_dropdown,
     update_compare_with,
     update_country,
+    update_second_subregion,
 ):
     _selection = get_selection()
     _country_rows = connection.execute(
@@ -1437,21 +1766,42 @@ def _(
         on_change=update_country,
     )
 
+    second_subregion_options = []
+    for _subregion in subregions:
+        if _subregion != subregion_dropdown.value:
+            second_subregion_options.append(_subregion)
+    if not second_subregion_options:
+        raise ValueError("A second subregion is not available.")
+    second_subregion_value = _selection["second_subregion"]
+    if second_subregion_value not in second_subregion_options:
+        second_subregion_value = second_subregion_options[0]
+    second_subregion_dropdown = mo.ui.dropdown(
+        options=second_subregion_options,
+        value=second_subregion_value,
+        label="Second subregion",
+        on_change=update_second_subregion,
+    )
+
     compare_dropdown = mo.ui.dropdown(
-        options=["Subregion", "Neighbours"],
+        options=["Subregion", "Neighbours", "Another subregion"],
         value=_selection["compare_with"],
         label="Compare with",
         on_change=update_compare_with,
     )
 
+    control_items = [
+        subregion_dropdown,
+        indicator_dropdown,
+        start_year_dropdown,
+    ]
+    if _selection["compare_with"] != "Another subregion":
+        control_items.append(country_dropdown)
+    control_items.append(compare_dropdown)
+    if _selection["compare_with"] == "Another subregion":
+        control_items.append(second_subregion_dropdown)
+
     controls_row = mo.hstack(
-        [
-            subregion_dropdown,
-            indicator_dropdown,
-            start_year_dropdown,
-            country_dropdown,
-            compare_dropdown,
-        ],
+        control_items,
         justify="start",
         gap=1,
         wrap=True,
@@ -1463,7 +1813,12 @@ def _(
         ]
     )
 
-    return controls, country_dropdown, compare_dropdown
+    return (
+        controls,
+        country_dropdown,
+        compare_dropdown,
+        second_subregion_dropdown,
+    )
 
 
 @app.cell
@@ -1481,18 +1836,23 @@ def _(
     start_year_dropdown,
     country_dropdown,
     compare_dropdown,
+    second_subregion_dropdown,
 ):
     _selected_subregion = subregion_dropdown.value
     _selected_indicator = indicator_dropdown.value
     _selected_start_year = start_year_dropdown.value
     _selected_country = country_dropdown.value
     _selected_compare_with = compare_dropdown.value
+    _selected_second_subregion = second_subregion_dropdown.value
 
     _use_neighbours = False
     _group_label = _selected_subregion
     _selection = get_selection()
     _controls_note = None
-    if _selected_compare_with == "Neighbours" and _selected_country != "(none)":
+    if _selected_compare_with == "Another subregion":
+        if _selected_second_subregion == _selected_subregion:
+            raise ValueError("The two selected subregions must be different.")
+    elif _selected_compare_with == "Neighbours" and _selected_country != "(none)":
         _country_code_row = connection.execute(
             "SELECT country_code FROM countries WHERE name = ?",
             [_selected_country],
@@ -1558,7 +1918,18 @@ def _(
             f"No database code found for indicator {_selected_indicator!r}."
         )
 
-    if _use_neighbours:
+    if _selected_compare_with == "Another subregion":
+        access_results = access_by_country(
+            _selected_subregion,
+            indicator_code,
+            _selected_start_year,
+        )
+        second_access_results = access_by_country(
+            _selected_second_subregion,
+            indicator_code,
+            _selected_start_year,
+        )
+    elif _use_neighbours:
         _country_row = connection.execute(
             "SELECT country_code FROM countries WHERE name = ?",
             [_selected_country],
@@ -1580,7 +1951,7 @@ def _(
         )
 
     focus_country = _selected_country
-    if focus_country == "(none)":
+    if focus_country == "(none)" or _selected_compare_with == "Another subregion":
         focus_country = None
 
     view, chart = render_access_results(
@@ -1591,6 +1962,16 @@ def _(
         country_name=focus_country,
         group_label=_group_label,
         group_summary=access_results["summary"],
+        second_subregion=(
+            _selected_second_subregion
+            if _selected_compare_with == "Another subregion"
+            else None
+        ),
+        second_subregion_rows=(
+            second_access_results["rows"]
+            if _selected_compare_with == "Another subregion"
+            else None
+        ),
     )
 
     view
