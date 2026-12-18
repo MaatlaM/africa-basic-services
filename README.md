@@ -37,7 +37,7 @@ A model turns the user's question into query values: a country, a comparison gro
 
 **Walkthrough video:** Link to be provided on submission
 
-For development and infrastructure analysts: type a question in your own words, such as "How does Botswana compare with its neighbours on electricity?", or choose a subregion, a service, a start year and, optionally, a country from the lists. **Compare with** sets the group: the country's UN subregion, or the countries it shares a land border with. The app shows key figures for the group and for the chosen country, the latest year in a table, and the trend since the start year in a chart, using World Bank data for 54 African countries. The "Read as" line shows how a typed question was understood; the lists can be used to change it.
+For development and infrastructure analysts: type a question in your own words, such as "How does Botswana compare with its neighbours on electricity?", or choose a subregion, a service, a start year and, optionally, a country from the lists. **Compare with** sets the group: the country's UN subregion, the countries it shares a land border with, or another subregion. The app shows key figures for the group and for the chosen country, the latest year in a table, and the trend since the start year in a chart, using World Bank data for 54 African countries. The "Read as" line shows how a typed question was understood; the lists can be used to change it.
 
 **Run it locally:** `uv sync`, then `uv run python db/build.py`, then `uv run marimo run app.py`. The AI step needs an `OPENROUTER_API_KEY` in a `.env` file; without it, the lists still work.
 
@@ -76,7 +76,7 @@ Run it with `uv run python check_numbers.py`.
 
 ### The SQL join
 
-[app.py, lines 251–271](https://github.com/MaatlaM/africa-basic-services/blob/main/app.py#L251-L271)
+[app.py, lines 252–272](https://github.com/MaatlaM/africa-basic-services/blob/main/app.py#L252-L272)
 
 For each country in the chosen subregion and each year from the start year, the query returns the access rate, the population, and an estimate of the people without access.
 
@@ -89,17 +89,17 @@ For each country in the chosen subregion and each year from the start year, the 
 The user's choices go in as `?` parameters, never pasted into the SQL text. The app prints the row count before and after the population join (50 and 50 for Southern Africa from 2015), which shows the join neither dropped nor duplicated rows.
 
 **Second join: neighbours.** When **Compare with** is set to Neighbours, a second query starts from `borders` (one row per pair of African countries sharing a land border, plus each country paired with itself) and joins it to `observations` on `neighbour_code = country_code`, then to `countries` and to the population rows as above. For Botswana it returns Botswana, Namibia, South Africa, Zambia and Zimbabwe. The row count before and after the population join is 50 and 50 (5 countries × 10 years).
-See [app.py, lines 306–327](https://github.com/MaatlaM/africa-basic-services/blob/main/app.py#L306-L327).
+See [app.py, lines 307–328](https://github.com/MaatlaM/africa-basic-services/blob/main/app.py#L307-L328).
 
 ### The AI step
 
-[ai_step.py](https://github.com/MaatlaM/africa-basic-services/blob/main/ai_step.py) · [app.py, the Ask cell from line 1116](https://github.com/MaatlaM/africa-basic-services/blob/main/app.py#L1116)
+[ai_step.py](https://github.com/MaatlaM/africa-basic-services/blob/main/ai_step.py) · [app.py, the Ask cell from line 1394](https://github.com/MaatlaM/africa-basic-services/blob/main/app.py#L1394)
 
-When the user clicks **Ask**, `ask_for_values` sends their sentence to a DeepSeek model through OpenRouter, with instructions listing the valid subregions, services and country names. The model returns JSON: country, subregion, service, start year, and whether the user asked about neighbours. `check_values` then rejects anything not in those lists, so "Tell me about Europe" gets a message instead of a guess. Valid values fill in the dropdowns, and the same SQL query runs with them. The model never produces a number; every number comes from the database.
+When the user clicks **Ask**, `ask_for_values` sends their sentence to a DeepSeek model through OpenRouter, with instructions listing the valid subregions, services and country names. The model returns JSON: country, subregion, a second subregion (only when two are named), service and start year; if the question mentions neighbours, the app sets Compare with to Neighbours. `check_values` then rejects anything not in those lists, so "Tell me about Europe" gets a message instead of a guess. Valid values fill in the dropdowns, and the same SQL query runs with them. The model never produces a number; every number comes from the database.
 
 **Why:** the people this is for don't know World Bank indicator codes or which UN subregion a country is in. The AI step maps "Ivory Coast" to Cote d'Ivoire and "water" to basic drinking water, and knows that Zambia is in Eastern Africa.
 
-**Tested:** 14 of 14 test sentences were read correctly (`ai_test.py`), including two neighbour questions (Rwanda, and Madagascar, which has no land neighbours); off-topic questions are refused; with the network off, the app shows a warning and the lists keep working. Each question costs about $0.0003.
+**Tested:** 15 of 15 test sentences were read correctly (`ai_test.py`), including two neighbour questions (Rwanda, and Madagascar, which has no land neighbours) and one two-region question (Southern Africa and East Africa); off-topic questions are refused; with the network off, the app shows a warning and the lists keep working. Each question costs about $0.0003.
 
 ## The verification question
 
@@ -111,7 +111,7 @@ When the user clicks **Ask**, `ask_for_values` sends their sentence to a DeepSee
 
 **Other AI output I did not accept as-is:**
 - **Join check.** The first version of `db/build.py` only reported the row count after both joins together, so it couldn't show whether either join changed the count on its own. I had it report the count before joining, after joining `countries`, and after joining `indicators` (5,574 → 5,574 → 5,574), and stop with an error if either changes.
-- **Legend order.** The agent reported that the legend was sorted from highest to lowest and added a note saying so, but it was still alphabetical. The browser console showed a "conflicting sort properties" warning: the order had been set on only one of the chart's two layers. I had it set once on the shared colour scale ([app.py, lines 886–897](https://github.com/MaatlaM/africa-basic-services/blob/main/app.py#L886-L897)).
+- **Legend order.** The agent reported that the legend was sorted from highest to lowest and added a note saying so, but it was still alphabetical. The browser console showed a "conflicting sort properties" warning: the order had been set on only one of the chart's two layers. I had it set once on the shared colour scale ([app.py, lines 1150–1161](https://github.com/MaatlaM/africa-basic-services/blob/main/app.py#L1150-L1161)).
 - **Chart note.** The first "Lines close together" note called South Africa (90.2%) and Eswatini (89.3%) overlapping, though their lines are clearly apart. I tied the rule to the chart's scale and had it list each country's value.
 - **Loading order.** The agent's first fix for a loading problem passed both checks but changed nothing, and its second removed the banner. Testing in a fresh browser tab caught both.
 
@@ -128,4 +128,6 @@ Checking it caught three problems:
 
 Six island countries (Cabo Verde, Comoros, Madagascar, Mauritius, São Tomé and Príncipe, Seychelles) have no African land neighbours; the app says so and shows the subregion instead.
 
-**Next:** comparing one subregion with another, using the same population-weighted rates, and a map of the selected countries (suggested by a tester who did not know the region).
+**Comparing one subregion with another (classmate feedback #3 in [feedback.md](feedback.md)).** A third Compare with option, "Another subregion", runs the same subregion query once for each region and combines the rows in plain Python loops into population-weighted rates. Southern Africa's rate in this view (87.6% for electricity in 2024) matches its own subregion view. Only countries with a figure for the latest year are counted, so both regions are compared in the same year; the table shows "17 of 18" for Eastern Africa's water access and a note names the country left out (Eritrea, whose latest figure is 2016). The AI step reads "Compare Southern Africa and East Africa regarding water" into both regions.
+
+**Next:** a map of the selected countries (suggested by a tester who did not know the region).
