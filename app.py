@@ -1987,8 +1987,8 @@ def _(chart):
 def _(banner_intro, chart, mo, view):
     mo.vstack(
         [
+            mo.md("## About the Data").style({"margin-bottom": "0"}),
             mo.md(
-                "## About the Data\n\n"
                 "### Sources\n\n"
                 "- World Bank, World Development Indicators: access to electricity "
                 "(EG.ELC.ACCS.ZS), basic drinking water (SH.H2O.BASW.ZS), basic sanitation "
@@ -2001,7 +2001,7 @@ def _(banner_intro, chart, mo, view):
                 "- Typed questions are read by a DeepSeek model through OpenRouter, which "
                 "turns them into the list choices. It does not produce any of the numbers; "
                 "every number comes from the World Bank data."
-            ),
+            ).style({"margin-top": "0"}),
             mo.accordion(
                 {
                     "How the Numbers Are Calculated": mo.md(
@@ -2039,7 +2039,8 @@ def _(banner_intro, chart, mo, view):
                     ),
                 }
             ),
-        ]
+        ],
+        gap=0.5
     )
     return
 
