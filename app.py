@@ -1345,8 +1345,7 @@ def _(ask_button, get_selection, mo, question):
 
     how_to_use = mo.md(
         "### How to Use\n\n"
-        "Type a question and click **Ask**, or choose a subregion, a service and a start year "
-        "from the lists below. Each answer shows the latest year in a table and the trend in a chart."
+        "Type a question and click **Ask**, or choose from the lists below: a subregion, a service, a start year and, optionally, a country. **Compare with** sets the group: the subregion, the country's land neighbours, or another subregion. Each answer shows key figures, the latest year in a table and the trend in a chart."
     ).style(
         {
             "margin-left": "28px",
@@ -1998,6 +1997,7 @@ def _(banner_intro, chart, mo, view):
                 "the World Bank API on 14 December 2026.\n"
                 "- Subregions: United Nations Statistics Division, "
                 "[M49 standard](https://unstats.un.org/unsd/methodology/m49/).\n"
+                "- Land borders: GeoNames country information ([GeoNames](https://www.geonames.org/), CC BY 4.0). The Botswana–Zambia border at Kazungula, missing from GeoNames, was added by hand.\n"
                 "- Typed questions are read by a DeepSeek model through OpenRouter, which "
                 "turns them into the list choices. It does not produce any of the numbers; "
                 "every number comes from the World Bank data."
@@ -2015,7 +2015,9 @@ def _(banner_intro, chart, mo, view):
                         "- Biggest improvement = the largest rise in percentage points from the "
                         "start year to the latest year.\n"
                         "- Rank: 1 = highest access among the countries shown in the latest "
-                        "year."
+                        "year.\n"
+                        "- Neighbours = the chosen country and the African countries it shares a land border with.\n"
+                        "- Another subregion: each subregion's rate is weighted by population, using only countries with a figure for the latest year; any country left out is named under the table and chart."
                     ),
                     "Limitations": mo.md(
                         '- Water and sanitation figures are "basic" service, a lower bar than '
@@ -2030,7 +2032,10 @@ def _(banner_intro, chart, mo, view):
                         '- The AI step can misread a question. The "Read as" line shows what '
                         "it understood, and the lists can be used to correct it.\n"
                         '- Country names are shown as the World Bank publishes them, for '
-                        'example Egypt appears as "Egypt, Arab Rep.".'
+                        'example Egypt appears as "Egypt, Arab Rep.".\n'
+                        "- Neighbours include only African countries, so borders with countries outside Africa (for example Egypt and Israel) are not shown.\n"
+                        "- Countries with the same rate share no rank; they are listed in table order.\n"
+                        '- The "Lines close together" note compares each country\'s latest figure, which can be from an earlier year when recent data is missing.'
                     ),
                 }
             ),

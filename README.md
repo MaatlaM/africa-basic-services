@@ -93,7 +93,7 @@ See [app.py, lines 307–328](https://github.com/MaatlaM/africa-basic-services/b
 
 ### The AI step
 
-[ai_step.py](https://github.com/MaatlaM/africa-basic-services/blob/main/ai_step.py) · [app.py, the Ask cell from line 1394](https://github.com/MaatlaM/africa-basic-services/blob/main/app.py#L1394)
+[ai_step.py](https://github.com/MaatlaM/africa-basic-services/blob/main/ai_step.py) · [app.py, the Ask cell from line 1393](https://github.com/MaatlaM/africa-basic-services/blob/main/app.py#L1393)
 
 When the user clicks **Ask**, `ask_for_values` sends their sentence to a DeepSeek model through OpenRouter, with instructions listing the valid subregions, services and country names. The model returns JSON: country, subregion, a second subregion (only when two are named), service and start year; if the question mentions neighbours, the app sets Compare with to Neighbours. `check_values` then rejects anything not in those lists, so "Tell me about Europe" gets a message instead of a guess. Valid values fill in the dropdowns, and the same SQL query runs with them. The model never produces a number; every number comes from the database.
 
@@ -130,4 +130,4 @@ Six island countries (Cabo Verde, Comoros, Madagascar, Mauritius, São Tomé and
 
 **Comparing one subregion with another (classmate feedback #3 in [feedback.md](feedback.md)).** A third Compare with option, "Another subregion", runs the same subregion query once for each region and combines the rows in plain Python loops into population-weighted rates. Southern Africa's rate in this view (87.6% for electricity in 2024) matches its own subregion view. Only countries with a figure for the latest year are counted, so both regions are compared in the same year; the table shows "17 of 18" for Eastern Africa's water access and a note names the country left out (Eritrea, whose latest figure is 2016). The AI step reads "Compare Southern Africa and East Africa regarding water" into both regions.
 
-**Next:** a map of the selected countries (suggested by a tester who did not know the region).
+**Next:** I would add a map of the selected countries, since my tester didn't know where many of them were. I would also show whether each country is on track to reach universal access by 2030 (classmate feedback #1) or another target year. That needs care, because the UN targets for water and sanitation measure "safely managed" services, while this data measures "basic" access.
